@@ -2,27 +2,27 @@
 
 [한국어](README.ko.md) · [License](LICENSE)
 
-A Windows x64 music player for local collections. Browse albums, run a listening queue, and adjust a 32-band parametric EQ while music plays. A C++17 engine handles WASAPI playback and DSP. The desktop interface uses Python, Tk and Pillow. **The current interface is in Korean.**
+A Windows x64 music player for local collections. Browse albums, run a listening queue, and adjust a 32-band parametric EQ while music plays. A C++17 engine handles WASAPI playback and DSP. The desktop interface uses Python, Tk and Pillow. The desktop player and remote support English and Korean.
 
-![Home screen with a sample library and customizable widgets](docs/home.png)
+![Home screen with a sample library and customizable widgets](docs/home-en.png)
 
 ## First listen
 
-1. Launch `LUMA.exe` after building it, or run the source as described below.
-2. Select **음악 추가** to add files or a folder. Choose **폴더 자동 수집** to watch a folder for new tracks.
-3. Open **홈 → 위젯 편집** to reorder or hide library counts, recent activity, shortcuts and most-played tracks.
-4. Right-click a track to play it next or add it to the end of the queue. Open **대기열** to edit the order. **전체 재생** replaces the current queue.
+1. Launch LUMA after building it, or run the source as described below. Choose **English** in **설정** (Settings) or click **EN** in the top bar on wider windows. LUMA saves your choice. The remote follows the desktop language until you choose a language on that device.
+2. Select **Add music** to add files or a folder. Choose **Watch folder** to watch a folder for new tracks.
+3. Open **Home → Edit widgets** to reorder or hide library counts, recent activity, shortcuts and most-played tracks.
+4. Right-click a track to play it next or add it to the end of the queue. Open **Queue** to edit the order. **Play all** replaces the current queue.
 
-The bottom bar keeps transport controls on the left, track and progress information in the middle, and DSP, output and volume on the right. Click the output name to open device settings.
+The bottom bar keeps transport controls on the left, track and progress information in the middle, and DSP, output and volume on the right. Click the output name in the footer or sidebar to switch devices without leaving the current screen. The picker marks the active device. Use the arrow keys and Enter, or choose **Output settings** for more options. Disable Direct before quick switching.
 
 ## Sound Studio
 
-![Parametric EQ with an example response curve](docs/eq.png)
+![Parametric EQ with an example response curve](docs/eq-en.png)
 
-- **사운드 → 파라메트릭 EQ** — Drag points for frequency and gain, scroll over the graph to adjust Q, or click the fields for precise values. The curve shows the selected channel's EQ and preamp response. It excludes convolution and room acoustics. A/B switches between two in-session EQ and preamp states.
-- **컨볼루션** — Load a WAV impulse response or a supported CFG or ZIP package. The player matches channels and sample rate. Filters retain their original gain. Start with low volume.
-- **채널 설정** — Set channel routing, gain, delay, polarity and stereo crossfeed. **신호 경로** shows the source, processing and device formats.
-- **설정** — Select a WASAPI device, shared or exclusive mode, source-rate processing and up to eight channels. Shared output can be resampled by Windows. Gapless handoff requires compatible processing formats.
+- **Sound → Parametric EQ** — Drag points for frequency and gain, scroll over the graph to adjust Q, or click the fields for precise values. The curve shows the selected channel's EQ and preamp response. It excludes convolution and room acoustics. A/B switches between two in-session EQ and preamp states.
+- **Convolution** — Load a WAV impulse response or a supported CFG or ZIP package. The player matches channels and sample rate. Filters retain their original gain. Start with low volume.
+- **Routing** — Set channel routing, gain, delay, polarity and stereo crossfeed. **Signal path** shows the source, processing and device formats.
+- **Settings** — Select a WASAPI device, shared or exclusive mode, source-rate processing and up to eight channels. Shared output can be resampled by Windows. Gapless handoff requires compatible processing formats.
 
 **Direct mode bypasses software volume and DSP. Turn down the amplifier first.** Direct PCM is limited to compatible 16/24-bit PCM WAV. Stereo DSF via DoP is experimental and requires a compatible DAC. The hardware output has not been independently verified. ASIO and native DSD are not implemented.
 
@@ -54,7 +54,7 @@ Close the player before packaging. The output is a single windowed executable at
 Run from `Studio` using the same environment. Some checks open the default Windows shared output with silence. The window test briefly opens a desktop window.
 
 ```powershell
-foreach ($test in 'verify.py','verify_ux.py','verify_views.py','verify_remote.py','window_test.py') {
+foreach ($test in 'verify.py','verify_ux.py','verify_views.py','verify_remote.py','verify_language.py','window_test.py') {
     .\.venv\Scripts\python.exe $test
     if ($LASTEXITCODE) { throw $test }
 }
@@ -77,7 +77,7 @@ These tests cover synthetic PCM, DoP framing, FIR routing, EQ curves, widgets, q
 
 The local SQLite library and preferences live under `%LOCALAPPDATA%\LumaStudio`. The folder watcher checks for additions every 45 seconds. Removed files are not automatically purged. Place UTF-8 `.lrc` lyrics beside the matching track.
 
-**사운드 → 원격 제어** starts an optional controller on the PC's Tailscale IPv4 address, port 8765. Install Tailscale separately on both devices. Use only on a trusted tailnet. Enter the session code on the phone. The controller shows the first 1,500 queue entries and controls playback on the PC. Direct mode accepts remote pause only. Close the app to stop the server.
+**Sound → Remote** starts an optional controller on the PC's Tailscale IPv4 address, port 8765. Install Tailscale separately on both devices. Use only on a trusted tailnet. Enter the session code on the phone. The controller shows the first 1,500 queue entries and controls playback on the PC. Direct mode accepts remote pause only. Close the app to stop the server.
 
 ## License
 

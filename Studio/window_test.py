@@ -21,8 +21,19 @@ desk.hit(desk.w-110,43)();wait()
 assert user.IsIconic(wrapper())
 shell.deiconify();wait()
 assert not user.IsIconic(wrapper())
-shell.geometry('1040x675');wait()
-assert desk.w==desk.c.winfo_width() and abs(desk.w-1040)<=2 and desk.h==675
+shell.geometry('1260x810');wait()
+for side in (True,False):
+    if not side:
+        shell.geometry('1040x675');wait()
+        assert desk.w==desk.c.winfo_width() and abs(desk.w-1040)<=2 and desk.h==675
+    x,y=(50,desk.bar-44) if side else (desk.w-144,desk.bar+30)
+    desk.c.event_generate('<ButtonPress-1>',x=x,y=y)
+    desk.c.event_generate('<ButtonRelease-1>',x=x,y=y)
+    wait()
+    popup=desk.output_popup
+    assert popup is not None and popup.winfo_ismapped()
+    popup.event_generate('<Escape>');wait()
+    assert desk.output_popup is None
 desk.hit(desk.w-30,43)()
 if (data/'error.log').exists():raise Exception((data/'error.log').read_text(encoding='utf-8'))
 print('Frame checks passed')

@@ -6,12 +6,12 @@ LUMA.exe 하나로 실행합니다. 프로그램 오른쪽 위에서 음악 추�
 Ctrl+F로 검색하고 Enter로 첫 결과를 재생합니다. Alt+←는 이전 화면, Ctrl+Q는 대기열, Ctrl+S는 목록 저장, Ctrl+M은 음소거입니다.
 Ctrl+O로 파일을 추가하고 Ctrl+Shift+O로 폴더를 추가합니다. 설정과 라이브러리는 %LOCALAPPDATA%\LumaStudio에 저장됩니다.
 
-홈의 위젯 편집에서 표시 여부와 순서를 바꿀 수 있습니다. 최근 활동에서 재생한 음악과 새로 추가한 앨범을 전환합니다. 하단의 사운드 버튼과 출력 장치 이름은 각각 사운드와 설정 화면으로 연결됩니다.
+홈의 위젯 편집에서 표시 여부와 순서를 바꿀 수 있습니다. 최근 활동에서 재생한 음악과 새로 추가한 앨범을 전환합니다. 하단의 사운드 버튼으로 DSP를 열고 출력 장치 이름으로 장치 목록을 엽니다. 목록 하단에서 상세 설정에 접근할 수 있습니다.
 ## 개발 및 검증
 Studio 폴더에서 Visual Studio 2022 Community x64 도구로 build.cmd를 실행하면 luma.dll을 만듭니다.
 Python 3.14 x64, Tk, Pillow가 필요합니다. LumaApp.py가 앱 진입점이고 packtools에는 패키징 도구가 있습니다.
 python release.py 실행 후 python validate.py로 dist\LUMA.exe를 단독 검증합니다. 테스트 통과 후 루트의 실행 파일을 갱신합니다.
-테스트는 verify_views.py, verify.py, verify_ux.py, verify_remote.py, window_test.py로 나뉩니다. 테스트 중 기본 공유 출력을 무음으로 열 수 있습니다.
+테스트는 verify_views.py, verify.py, verify_ux.py, verify_remote.py, verify_language.py, window_test.py로 나뉩니다. 테스트 중 기본 공유 출력을 무음으로 열 수 있습니다.
 LumaApp.py --test는 임시 데이터로 GUI와 DB를 확인합니다. verify_remote.py는 루프백 테스트입니다.
 
 ## 출력

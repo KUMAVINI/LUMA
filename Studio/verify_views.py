@@ -11,7 +11,10 @@ desk.c.winfo_width=lambda:1260
 desk.c.winfo_height=lambda:810
 connect()
 preview='--preview' in sys.argv
+if preview:Path('ui-work').mkdir(exist_ok=True)
+if '--english' in sys.argv:select_language('en')
 def shot(n):
+    if '--english' in sys.argv:n='en-'+n
     if preview:desk.snapshot(Path('ui-work')/(n+'.png'))
     else:desk.render()
 shot('home')
@@ -56,4 +59,3 @@ for tab in ['파라메트릭 EQ','신호 경로','컨볼루션','채널 설정',
     assert all(b<=desk.bar for a,t,r,b,fn in desk.targets if t>=190),tab
 close()
 print('Filter response, channels, drag, home and DSP panels OK')
-

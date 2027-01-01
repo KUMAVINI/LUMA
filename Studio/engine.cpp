@@ -436,6 +436,7 @@ API int scan(){
  for(unsigned i=0;i<n;i++){e.ids.push_back(p[i].id);e.names.emplace_back(p[i].name);}
  return n;
 }
+API const wchar_t* deviceKey(int i){return i>=0&&i<int(e.ids.size())?reinterpret_cast<const wchar_t*>(e.ids[i].wasapi):L"";}
 API const char* label(int i){return e.names.at(i).c_str();}
 API void stopDevice(){if(e.opened){ma_device_uninit(&e.dev);e.opened=false;}}
 API int output(int id,int exclusive){

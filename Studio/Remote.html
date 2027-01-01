@@ -1,29 +1,54 @@
-<!doctype html><html lang=ko><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Luma Remote</title>
-<style>body{background:#101519;color:#edf2f2;margin:10vh auto;padding:20px;max-width:460px;font:16px sans-serif}b{color:#a6eed8;letter-spacing:4px}button,input{border:none;border-radius:14px;padding:16px;background:#28363c;color:white;font:inherit}div{display:grid;grid-template-columns:1fr 1fr;gap:12px}h2{overflow-wrap:anywhere}button:first-child{background:#a6eed8;color:#101519}</style>
-<b>LUMA / REMOTE</b><p><input type=password placeholder="PC 접속 코드" id=code><button id=join>연결</button></p>
-<h2 id=song>오디오 PC에 연결하세요</h2><p id=statusText></p>
-<div id=pad><button data-c=play>재생</button><button data-c=pause>일시 정지</button><button data-c=prev>이전</button><button data-c=next>다음</button><button data-c=ab>보정 전환</button><button data-c=toggle>IR 전환</button><button data-c=back>−10 s</button><button data-c=forward>+10 s</button><button data-c=star>★</button><button data-c=shuffle>셔플</button></div>
-<p><input id=query placeholder="대기열 검색"></p><section id=tracks></section>
+<!doctype html>
+<html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LUMA Remote</title>
+<style>
+*{box-sizing:border-box}body{background:#111116;color:#faf9fc;margin:6vh auto;padding:22px;max-width:490px;font:15px system-ui,sans-serif}
+header,form{display:flex;align-items:center;justify-content:space-between;gap:10px}
+b{letter-spacing:4px;color:#ff795b}button,input{border:0;border-radius:13px;padding:15px;background:#272731;color:white;font:inherit;min-width:0}
+button{cursor:pointer}button:active{background:#94503f}input{flex:1;background:#1c1c24}form{margin-top:30px}
+#pad{display:grid;grid-template-columns:1fr 1fr;gap:9px}#song{overflow-wrap:anywhere;margin:36px 0 0}#status{color:#c4c3cd;line-height:1.5}
+.primary{background:#ff795b;color:#221210;font-weight:700}#query{width:100%;margin:24px 0 10px}
+#tracks button{background:transparent;text-align:left;border-bottom:1px solid #30303b;border-radius:0;width:100%;overflow-wrap:anywhere}
+</style>
+<header><b>LUMA / REMOTE</b><button id="locale"></button></header>
+<form><input type="password" id="code" required autocomplete="off"><button class="primary" id="join"></button></form>
+<h2 id="song"></h2><p id="status"></p><div id="pad"></div>
+<input id="query"><section id="tracks"></section>
 <script>
-let names=[],token='',timer
+const $=id=>document.getElementById(id),labels={
+ko:['English','PC 접속 코드','연결','오디오 PC에 연결하세요','대기열 검색','코드를 확인하세요','PC 플레이어 대기 중','연결할 수 없습니다','재생 중','일시 정지','Windows 기본 출력','출력 연결 확인','재생','일시 정지','이전','다음','보정 전환','IR 전환','−10초','+10초','즐겨찾기','셔플'],
+en:['한국어','Session code','Connect','Connect to your PC','Search queue','Check the code','Waiting for player','Connection failed','Playing','Paused','Windows default','No output','Play','Pause','Previous','Next','Toggle DSP','Toggle IR','−10 s','+10 s','Favorite','Shuffle']};
+let lang=localStorage.getItem('language')|| (navigator.language.startsWith('ko')?'ko':'en'),token='',timer,state={},message=3;
+function render(){
+ const l=labels[lang];document.documentElement.lang=lang
+ $('locale').textContent=l[0];$('code').placeholder=l[1];$('join').textContent=l[2];$('query').placeholder=l[4]
+ $('song').textContent=message?l[message]:state.title||l[6]
+ $('status').textContent=message?'':[l[state.playing?8:9],state.connected?(state.output||l[10]):l[11],state.rate?state.rate/1000+' kHz':''].filter(Boolean).join(' · ')
+ for(let i=0;i<10;i++)$('pad').children[i].textContent=l[i+12]
+}
+$('locale').onclick=()=>{lang=lang==='ko'?'en':'ko';localStorage.setItem('language',lang);render()}
 function draw(){
- tracks.replaceChildren()
- names.forEach((name,i)=>{
- if(!name.toLowerCase().includes(query.value.toLowerCase()))return
- let b=document.createElement('button')
- b.textContent=name;b.onclick=()=>sync(i);b.style.cssText='display:block;margin:6px 0;width:100%;overflow-wrap:anywhere'
- tracks.append(b)
+ $('tracks').replaceChildren()
+ ;(state.queue||[]).forEach((name,i)=>{
+  if(!name.toLowerCase().includes($('query').value.toLowerCase()))return
+  const b=document.createElement('button');b.textContent=name;b.onclick=()=>sync(i);$('tracks').append(b)
  })
 }
-query.oninput=draw
+$('query').oninput=draw
 async function sync(cmd){
-try{
-let r=await fetch('/sync',{method:'POST',headers:{'X-Luma':token},body:JSON.stringify({cmd})})
-if(!r.ok){clearInterval(timer);throw Error('코드를 확인하세요')}
-let x=await r.json();if(JSON.stringify(x.queue||[])!==JSON.stringify(names)){names=x.queue||[];draw()}
-song.textContent=x.title||'PC 플레이어 대기 중'
-statusText.textContent=x.info||''
-}catch(e){song.textContent=e.message;statusText.textContent=''}}
-join.onclick=()=>{token=code.value.trim();clearInterval(timer);sync();timer=setInterval(()=>sync(),1200)}
-for(let b of pad.children)b.onclick=()=>sync(b.dataset.c)
+ try{
+ const r=await fetch('/sync',{method:'POST',headers:{'X-Luma':token},body:JSON.stringify({cmd})})
+ if(!r.ok){clearInterval(timer);message=5;state={};draw();render();return}
+ const old=state.queue;state=await r.json()
+ if(!localStorage.getItem('language')&&labels[state.language])lang=state.language
+ if(JSON.stringify(old)!==JSON.stringify(state.queue))draw()
+ message=state.queue?0:6
+ }catch(e){message=7}
+ render()
+}
+document.querySelector('form').onsubmit=e=>{e.preventDefault();token=$('code').value.trim();clearInterval(timer);sync();timer=setInterval(()=>sync(),1200)}
+for(const cmd of ['play','pause','prev','next','ab','toggle','back','forward','star','shuffle']){
+ const b=document.createElement('button');b.onclick=()=>sync(cmd);if(cmd==='play')b.className='primary';$('pad').append(b)
+}
+render()
 </script></html>
