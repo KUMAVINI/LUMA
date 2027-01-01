@@ -57,5 +57,15 @@ desk.nav('사운드')
 for tab in ['파라메트릭 EQ','신호 경로','컨볼루션','채널 설정','원격 제어']:
     desk.module=tab;desk.render()
     assert all(b<=desk.bar for a,t,r,b,fn in desk.targets if t>=190),tab
+# Remote page without Tailscale, signed out, and connected.
+found=TAILSCALE;TAILSCALE=Path(temp_root.name)/'Tailscale'
+network();assert remote is None and signed_out and desk.notice
+shot('remote-missing');assert all(b<=desk.bar for a,t,r,b,fn in desk.targets if t>=190)
+TAILSCALE.mkdir();(TAILSCALE/'tailscale.exe').write_bytes(b'')
+network();assert remote is None and signed_out
+shot('remote-signed-out');assert all(b<=desk.bar for a,t,r,b,fn in desk.targets if t>=190)
+TAILSCALE=found;remote=object();remote_url='http://100.101.102.103:8765/#'+server.pin
+shot('remote-on');assert all(b<=desk.bar for a,t,r,b,fn in desk.targets if t>=190)
+remote=None
 close()
 print('Filter response, channels, drag, home and DSP panels OK')

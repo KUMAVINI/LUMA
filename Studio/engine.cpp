@@ -494,11 +494,13 @@ API double endpoint(int id,double set){
 
 
 #pragma comment(lib,"gdi32.lib")
-API int artwork(const wchar_t* path,unsigned char* out){
+// Writes the centre square as RGB, unscaled, and returns its side (at most limit).
+API int artwork(const wchar_t* path,unsigned char* out,int limit){
+ if(limit<16||limit>1024)return 0;
  initCOM();ComPtr<IShellItemImageFactory> factory;
  if(FAILED(SHCreateItemFromParsingName(path,nullptr,IID_PPV_ARGS(&factory))))return 0;
  HBITMAP bitmap=nullptr;
- if(FAILED(factory->GetImage({160,160},SIIGBF_THUMBNAILONLY,&bitmap)))return 0;
+ if(FAILED(factory->GetImage({limit,limit},SIIGBF_THUMBNAILONLY,&bitmap)))return 0;
  BITMAP bm{};GetObject(bitmap,sizeof(bm),&bm);
  int w=bm.bmWidth,h=bm.bmHeight;
  if(w<1||h<1||w>2048||h>2048){DeleteObject(bitmap);return 0;}
@@ -509,11 +511,12 @@ API int artwork(const wchar_t* path,unsigned char* out){
  int ok=GetDIBits(dc,bitmap,0,h,data.data(),&info,DIB_RGB_COLORS);
  DeleteDC(dc);DeleteObject(bitmap);
  if(!ok)return 0;
- for(int y=0;y<160;y++)for(int x=0;x<160;x++){
-  auto src=&data[((y*h/160)*w+x*w/160)*4];
+ int side=min(limit,min(w,h)),left=(w-side)/2,top=(h-side)/2;
+ for(int y=0;y<side;y++)for(int x=0;x<side;x++){
+  auto src=&data[((top+y)*w+left+x)*4];
   *out++=src[2];*out++=src[1];*out++=src[0];
  }
- return 1;
+ return side;
 }
 
 // Evaluate the same biquads as the playback engine, outside the audio lock.

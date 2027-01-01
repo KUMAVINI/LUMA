@@ -1,19 +1,62 @@
 ﻿import studio_server as s
-import http.client,threading,json,time
+import qr
+import hashlib,http.client,threading,json,time
 from http.server import ThreadingHTTPServer
 h=ThreadingHTTPServer(('127.0.0.1',0),s.Handler)
 h.remote=True
 threading.Thread(target=h.serve_forever,daemon=True).start()
-def send(key,cmd):
+def send(key,cmd,**more):
     c=http.client.HTTPConnection(*h.server_address)
-    c.request('POST','/sync',json.dumps({'cmd':cmd}),{'X-Luma':key})
+    c.request('POST','/sync',json.dumps(dict(cmd=cmd,**more)),{'X-Luma':key})
     r=c.getresponse();return r.status,json.loads(r.read())
+def get(key,path,**headers):
+    c=http.client.HTTPConnection(*h.server_address)
+    c.request('GET',path,headers={'X-Luma':key,**headers})
+    r=c.getresponse();return r.status,r.read()
 s.state={'queue':['Track 1','Track 2']};s.last=time.monotonic()
 assert send('bad',1)[0]==403
-for cmd in (1,0,'shuffle','back','forward','star','pause'):
+for cmd in (1,0,'shuffle','back','forward','star','pause','repeat','mute'):
     assert send(s.pin,cmd)==(200,s.state)
     assert s.pending.popleft()[1]==cmd
-send(s.pin,9999);assert not s.pending
-h.shutdown();h.server_close()
-print('Remote relay and authentication OK')
+track='0123456789ab'
+for cmd,value in (('seek',.5),('volume',40.0),('up',3),('drop',0),('play_track',track),('play_album',track),('queue_next',track),('queue_add',track)):
+    assert send(s.pin,cmd,value=value)[0]==200
+    assert s.pending.popleft()[1]==(cmd,value)
+for cmd,value in ((9999,None),(-1,None),(True,None),('seek',1.1),('seek',float('nan')),('seek','0'),('seek',None),('volume',101),('volume',True),('up',1.5),('drop',-1),
+                  ('play_track','..\\secret.wav'),('play_track',5),('close',None),(['seek'],1),({},1)):
+    assert send(s.pin,cmd,value=value)[0]==200 and not s.pending,(cmd,value)
 
+# The queue travels once per revision, and a row number from an older queue is ignored.
+s.state={'rev':4,'queue':['Track 1'],'index':0};s.last=time.monotonic()
+assert send(s.pin,None,rev=3)[1]==s.state and send(s.pin,None,rev=4)[1]=={'rev':4,'index':0}
+send(s.pin,0,rev=3);send(s.pin,'drop',value=0,rev=3);assert not s.pending
+send(s.pin,0,rev=4);assert s.pending.popleft()[1]==0
+
+# Covers and the library need the code, and are answered by the player thread.
+asked=[];stop=False
+def player():
+    while not stop:
+        for want in s.take(4):
+            asked.append(want);s.answer(want,'[["a"]]' if want[0]=='library' else b'\xff\xd8' if want[1]==track else b'')
+        time.sleep(.01)
+threading.Thread(target=player,daemon=True).start()
+for path in ('/library',f'/art/{track}/144'):
+    assert get('bad',path)[0]==404 and get(s.pin,path,Host='example.com')[0]!=200
+assert not asked
+assert get(s.pin,f'/art/{track}/144')==(200,b'\xff\xd8')==get(s.pin,f'/art/{track}/144') and len(asked)==1
+assert get(s.pin,'/art/aaaaaaaaaaaa/144')[0]==404
+for path in (f'/art/{track}/5000','/art/../../Remote.html','/art/short/144','/Credits.txt'):
+    assert get(s.pin,path)[0]==404
+assert len(asked)==2
+both=[];ts=[threading.Thread(target=lambda:both.append(get(s.pin,'/library'))) for _ in range(2)]
+for t in ts:t.start()
+for t in ts:t.join()
+assert both==[(200,b'[["a"]]')]*2 and len(asked)==4
+stop=True
+page=get('','/')[1].decode('utf-8');assert page.startswith('<!doctype html>') and s.pin not in page
+
+# This matrix was decoded with an independent QR reader when it was written.
+m=qr.matrix('http://100.127.255.255:8765/#abcdefghjkmn')
+assert hashlib.sha256(''.join('01'[v] for r in m for v in r).encode()).hexdigest().startswith('891418211f8819d5')
+h.shutdown();h.server_close()
+print('Remote relay, covers, library, QR and authentication OK')

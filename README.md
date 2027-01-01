@@ -79,7 +79,7 @@ These tests cover synthetic PCM, DoP framing, FIR routing, EQ curves, widgets, q
 
 The local SQLite library and preferences live under `%LOCALAPPDATA%\LumaStudio`. The folder watcher checks for additions every 45 seconds. Removed files are not automatically purged. Place UTF-8 `.lrc` lyrics beside the matching track.
 
-**Sound → Remote** starts an optional controller on the PC's Tailscale IPv4 address, port 8765. Install Tailscale separately on both devices. Use only on a trusted tailnet. Enter the session code on the phone. The controller shows the first 1,500 queue entries and controls playback on the PC. Direct mode accepts remote pause only. Close the app to stop the server.
+**Sound → Remote** starts an optional controller on the PC's Tailscale IPv4 address, port 8765. It needs [Tailscale](https://tailscale.com/download) on both devices. If it is missing or signed out, this page shows the steps. Use only on a trusted tailnet. Scan the QR code with the phone camera to connect, or open the address and type the session code. The QR code contains the session code, so do not share it. The phone shows the cover and signal path, moves the position and volume, edits the queue, and finds and plays music from the PC library. It lists the first 1,500 queue entries and the 20,000 most recently added tracks. Music plays on the PC. Direct mode accepts remote pause only. Close the app to stop the server.
 
 ## License
 

@@ -3,7 +3,7 @@ import tkinter as tk
 from tkinter import ttk,filedialog,font as tkfont
 from functools import lru_cache
 from PIL import Image,ImageDraw,ImageFont,ImageTk,ImageOps
-import sys,time,threading,subprocess,ipaddress,json
+import sys,time,threading,subprocess,ipaddress,json,hashlib,io
 root=Path(__file__).resolve().parent.parent
 import os,shutil,traceback
 data=Path(os.environ['LOCALAPPDATA'])/'LumaStudio'
@@ -16,6 +16,7 @@ def error_report(t,v,tb):
     (data/'error.log').write_text(''.join(traceback.format_exception(t,v,tb)),encoding='utf-8')
 sys.excepthook=error_report
 import studio_server as server
+import qr
 import languages as i18n
 from languages import tr
 test='--test' in sys.argv
@@ -318,12 +319,68 @@ def remote_cmd(cmd):
     if (direct.get() or actual_bits) and cmd!='pause':return
     if type(cmd)==int:
         if 0<=cmd<len(songs) and not direct.get():choose(cmd)
+    elif isinstance(cmd,tuple):
+        name,value=cmd
+        if name=='seek':
+            if duration>0:dll.seek(value*duration)
+        elif name=='volume':
+            if volumeSlider['state']!='disabled':volumeSlider.set(value);volume(value)
+        elif name in ('up','down','drop'):desk.edit(value,{'up':-1,'down':1,'drop':0}[name])
+        else:
+            p=track_paths.get(value)
+            if p is None:return
+            if name=='play_album':
+                ps=[q for q in reversed(desk.database) if album_of(q)==album_of(p)]
+                if ps:desk.start(ps[0],ps)
+            elif name=='play_track':desk.play_one(p)
+            else:desk.enqueue(p,name=='queue_next')
     elif cmd=='star':star()
     elif cmd=='shuffle':shuffle()
+    elif cmd=='repeat':desk.loop()
+    elif cmd=='mute':desk.mute()
     elif cmd=='back':dll.seek(max(0,dll.get(0)-10))
     elif cmd=='forward':dll.seek(min(duration,dll.get(0)+10))
     else:
-        {'play':play,'pause':lambda:dll.set(7,0),'next':lambda:choose(index+1),'prev':lambda:choose(index-1),'ab':ab,'toggle':irbtn.invoke}[cmd]()
+        {'play':play,'pause':lambda:dll.set(7,0),'next':lambda:desk.step(1),'prev':lambda:desk.step(-1),'ab':ab,'toggle':irbtn.invoke}[cmd]()
+# Phone view: short ids stand for file paths, which never leave this PC.
+track_paths={}
+@lru_cache(maxsize=50000)
+def track_id(p):
+    key=hashlib.sha1(str(p).encode('utf-8','replace')).hexdigest()[:12]
+    track_paths[key]=p;return key
+def album_of(p):return tags(p)[2] or p.parent.name,p.parent
+def track_row(p):return [track_id(p),tags(p)[0] or p.stem,tags(p)[1] or p.parent.name]
+shared=None;shared_rows=[];shared_rev=0
+def remote_state(running):
+    global shared,shared_rows,shared_rev
+    if songs[:1500]!=shared:
+        shared=songs[:1500];shared_rows=[track_row(p) for p in shared];shared_rev+=1
+    p=songs[index] if 0<=index<len(songs) else None
+    def both(make):
+        before=i18n.lang;said={}
+        try:
+            for i18n.lang in ('ko','en'):said[i18n.lang]=make()
+        finally:i18n.lang=before
+        return said
+    fixedout=bool(actual_bits) or volumeSlider['state']=='disabled'
+    row=track_row(p) if p else ['','','']
+    return dict(rev=shared_rev,queue=shared_rows,index=index,art=row[0],title=row[1],artist=row[2],album=album_of(p)[0] if p else '',
+        playing=bool(running),pos=round(dll.get(0),2),duration=round(max(0,duration),2),volume=None if fixedout else round(volumeSlider.get()),
+        fav=p in favorites,repeat=repeat.current(),dsp=not bypass,ir=wet if loadedIR else None,direct=bool(direct.get() or actual_bits),
+        color=desk.signal_color(),chain=both(lambda:[[tr(label),value] for label,value in desk.signal_chain()]),
+        tracks=len(desk.database),notice=both(lambda:tr(desk.notice_key)) if desk.notice else None,
+        language=i18n.lang,connected=active)
+def remote_answers():
+    for want in server.take(4):
+        if want[0]=='library':
+            groups={};rows=[]
+            for p in desk.database[:20000]:
+                name=album_of(p);rows.append(track_row(p)+[name[0],groups.setdefault(name,len(groups))])
+            server.answer(want,json.dumps(rows))
+        elif want[1] in track_paths:
+            out=io.BytesIO();picture(track_paths[want[1]],int(want[2])).save(out,'JPEG',quality=88)
+            server.answer(want,out.getvalue())
+        else:server.answer(want,b'')
 
 
 def refresh(*args):
@@ -353,7 +410,7 @@ def add(folder=False):
 button(top,'＋ 음악',add,True);button(top,'폴더',lambda:add(True))
 text(deck,'재생 중',12)
 art=tk.Canvas(deck,width=245,height=162,bg=panel,highlightthickness=0);art.pack(pady=6)
-blank=Image.new('RGB',(160,160),panel);blank.paste(Image.open(assets/'sleeve.png').convert('RGB').crop((0,90,800,680)).resize((160,160)),(0,0),rounded_mask(160,160,10))
+blank=Image.new('RGB',(160,160),panel);blank.paste(Image.open(assets/'sleeve.png').convert('RGB').crop((105,90,695,680)).resize((160,160)),(0,0),rounded_mask(160,160,10))
 blank=ImageTk.PhotoImage(blank);art.create_image(122,81,image=blank)
 title=text(deck,'음악을 추가하세요',14);title.config(wraplength=270,height=2)
 clock=text(deck,'00:00     /     00:00',10,sub)
@@ -600,20 +657,32 @@ button(options,'EQ / 채널',advanced,True)
 check(options,'Direct',direct,switch)
 button(options,'DAC 볼륨',hardware)
 
+remote_url='';signed_out=False
+TAILSCALE=Path(os.environ.get('ProgramFiles',r'C:\Program Files'))/'Tailscale'
+TAILSCALE_PAGE='https://tailscale.com/download'
 def network():
-    global remote
+    global remote,remote_url,signed_out
     try:
-        ip=subprocess.check_output([r'C:\Program Files\Tailscale\tailscale.exe','ip','-4'],text=True,timeout=4,creationflags=subprocess.CREATE_NO_WINDOW).strip()
+        ip=subprocess.check_output([str(TAILSCALE/'tailscale.exe'),'ip','-4'],text=True,timeout=4,creationflags=subprocess.CREATE_NO_WINDOW).strip()
         if ipaddress.ip_address(ip) not in ipaddress.ip_network('100.64.0.0/10'):raise ValueError
-        remote=server.server(ip,True)
-        threading.Thread(target=remote.serve_forever,daemon=True).start()
-        net.config(text=tr(f'http://{ip}:8765   {server.pin}'),state='disabled')
-    except Exception:net.config(text=tr('Tailscale 연결 재시도'))
+        signed_out=False
+    except Exception:
+        signed_out=True;net.config(text=tr('Tailscale 연결 재시도'))
+        desk.notify('Tailscale에 로그인되어 있지 않거나 연결이 꺼져 있습니다' if (TAILSCALE/'tailscale.exe').is_file() else 'Tailscale이 설치되어 있지 않습니다')
+        return
+    try:remote=server.server(ip,True)
+    except OSError:desk.notify('원격 제어를 켤 수 없습니다. 다른 LUMA가 이미 켜져 있는지 확인하세요');return
+    threading.Thread(target=remote.serve_forever,daemon=True).start()
+    remote_url=f'http://{ip}:8765/#{server.pin}'
+    net.config(text=f'http://{ip}:8765   {server.pin}',state='disabled')
+def open_tailscale(get=False):
+    try:os.startfile(TAILSCALE_PAGE if get else TAILSCALE/'tailscale-ipn.exe')
+    except OSError:desk.copy_path(TAILSCALE_PAGE)
 net=button(top,'원격 켜기',network)
 main.pack(fill='both',expand=True,padx=9,pady=8)
 def stamp(x):return f'{int(x)//60:02}:{int(x)%60:02}'
 import re,queue as mailbox
-dll.artwork.argtypes=[P,ct.c_void_p]
+dll.artwork.argtypes=[P,ct.c_void_p,I]
 lyric_rows=[]
 def cover():
     global lyric_rows
@@ -753,12 +822,14 @@ def tick():
     meter.delete('all');meter.create_rectangle(0,0,meter.winfo_width()*min(1,peak),7,fill=mint if peak<1 else '#e0566a')
     if remote:
         with server.lock:
-            server.last=time.monotonic()
-            server.state=dict(queue=[x.stem for x in songs[:1500]],title=title['text'] if index>=0 else '',playing=bool(running),language=i18n.lang,output=source if current_id!='default' else '',rate=int(dll.get(6)),connected=active)
             cmds=list(server.pending);server.pending.clear()
         for t,cmd in cmds:
             if time.monotonic()-t<4:
                 remote_cmd(cmd)
+        now=remote_state(dll.get(1))
+        with server.lock:
+            server.last=time.monotonic();server.state=now
+        remote_answers()
     app.after(120,tick)
 def select_language(code):
     if code not in ('en','ko'):return
@@ -820,13 +891,23 @@ def font(size,bold,korean,symbol):
 @lru_cache(10)
 def asset(file):
     with Image.open(assets/file) as a:return a.copy()
+def embedded(f,limit):
+    """Windows' picture for a file: the cover inside a track, or the image itself."""
+    if not f.is_file():return None
+    raw=ct.create_string_buffer(limit*limit*3);side=dll.artwork(str(f),raw,limit)
+    return Image.frombytes('RGB',(side,side),raw.raw[:side*side*3]) if side else None
+def picture(p,n):
+    if n<=160:return thumb(p,n)
+    for f in (p.parent/'cover.jpg',p.parent/'folder.jpg',p.parent/'cover.png',p):
+        im=embedded(f,n)
+        if im:return im.resize((n,n),Image.Resampling.LANCZOS)
+    return thumb(p,n)
 @lru_cache(150)
 def thumb(p,n):
-    raw=ct.create_string_buffer(160*160*3)
     for f in (p.parent/'cover.jpg',p.parent/'folder.jpg',p.parent/'cover.png',p):
-        if f.is_file() and dll.artwork(str(f),raw):
-            return Image.frombytes('RGB',(160,160),raw.raw).resize((n,n),Image.Resampling.LANCZOS)
-    im=asset('sleeve.png').crop((0,90,800,680)).resize((n,n))
+        im=embedded(f,256)
+        if im:return im.resize((n,n),Image.Resampling.LANCZOS)
+    im=asset('sleeve.png').crop((105,90,695,680)).resize((n,n))
     return ImageOps.colorize(im.convert('L'),'#151326',['#ff9361','#a998f0','#6cc6ba','#fa8c9b','#8cb9f5'][sum(p.parent.name.encode())%5])
 def wrapper():
     return frame_of(shell)
@@ -998,7 +1079,7 @@ class Desk:
         if self.dragging=='seek' and duration>0:dll.seek(self.preview*duration)
         self.dragging=None
     def notify(self,msg):
-        self.notice=tr(msg)
+        self.notice_key=msg;self.notice=tr(msg)
         if self.notice_timer:shell.after_cancel(self.notice_timer)
         self.notice_timer=shell.after(2400,self.dismiss)
         self.request()
@@ -1194,7 +1275,7 @@ class Desk:
         app.deiconify();app.update_idletasks();dwm(frame_of(app),20,1);dwm(frame_of(app),35,0x161111)
         refresh();app.lift();app.focus_force()
     def poll(self):
-        state=(index,dll.get(1),title['text'],len(songs),len(favorites),db.total_changes,bypass,wet,loadedIR,active,actual_bits,device.get(),status['text'],repeat.get(),remote is not None)
+        state=(index,dll.get(1),title['text'],len(songs),len(favorites),db.total_changes,bypass,wet,loadedIR,active,actual_bits,device.get(),status['text'],repeat.get(),remote is not None,self.page=='사운드' and self.module=='원격 제어' and (TAILSCALE/'tailscale.exe').is_file())
         if state!=self.last:
             self.last=state;self.request()
         f=(int(dll.get(0)*5),dll.get(1),volumeSlider.get(),index,repeat.get(),len(favorites))
@@ -1891,9 +1972,44 @@ class Desk:
         else:
             self.section(x,y+15,'Tailscale 리모컨')
             self.txt(x,y+45,'같은 Tailscale 네트워크에서 휴대폰 브라우저로 연결하세요.',14,GREY)
-            self.card(x,y+72,w,61)
-            self.txt(x+19,y+102,net['text'] if remote else '원격 제어 꺼짐',15,WHT,True,w-40)
-            self.pill(x,y+151,152,'연결 정보 복사' if remote else '원격 켜기',lambda:self.copy_path(net['text']) if remote else network(),True)
+            installed=(TAILSCALE/'tailscale.exe').is_file()
+            if not remote and (signed_out or not installed):
+                self.tailscale_guide(x,y+72,w,installed);return
+            if not remote:
+                self.card(x,y+72,w,61)
+                self.txt(x+19,y+102,'원격 제어 꺼짐',15,WHT,True,w-40)
+                self.pill(x,y+151,152,'원격 켜기',network,True)
+                return
+            self.card(x,y+72,w,217)
+            self.im.paste(self.qr_tile(remote_url),(x+16,y+88))
+            a=x+225;room=w-241
+            self.txt(a,y+97,'휴대폰 카메라로 비추세요',18,WHT,True,room)
+            self.txt(a,y+123,'열리지 않으면 휴대폰에서 Tailscale이 켜져 있는지 확인하세요.',13,GREY,False,room)
+            for k,(label,value) in enumerate([('주소',remote_url.split('/#')[0]),('접속 코드',server.pin)]):
+                xx=a+k*min(250,room//2)
+                self.txt(xx,y+157,label,12,GREY,True);self.txt(xx,y+179,value,15,WHT,True,min(240,room//2-8),raw=True)
+            self.pill(a,y+217,152,'연결 주소 복사',lambda:self.copy_path(remote_url),True)
+    def tailscale_guide(self,x,y,w,installed):
+        self.card(x,y,w,217);self.im.paste(self.qr_tile(TAILSCALE_PAGE),(x+16,y+16))
+        a=x+225;room=w-241
+        self.txt(a,y+25,'Tailscale에 로그인하세요' if installed else '먼저 Tailscale을 설치하세요',18,WHT,True,room)
+        self.txt(a,y+49,'내 기기끼리만 연결해 주는 앱입니다. 처음 한 번만 설정하면 됩니다.',13,GREY,False,room)
+        for k,step in enumerate(['PC에 설치','왼쪽 QR 코드로 휴대폰에도 설치','두 기기에서 같은 계정으로 로그인']):
+            cy=y+75+k*24;done=installed and k==0
+            self.dot(a+10,cy,10,CORAL if done else LINE)
+            if done:self.ico(a+10,cy+1,0xe73e,11,INK)
+            else:self.txt(a+10,cy-1,str(k+1),12,WHT,True,center=True)
+            self.txt(a+31,cy-1,step,14,GREY if done else WHT,not done,room-31)
+        self.pill(a,y+145,152,'Tailscale 열기' if installed else 'PC용 다운로드',lambda:open_tailscale(not installed),True)
+        self.pill(a+162,y+145,120,'다시 확인',network)
+    @staticmethod
+    @lru_cache(2)
+    def qr_tile(url):
+        im=Image.new('RGB',(185,185),CARD);im.paste(WHT,(0,0),rounded_mask(185,185,10));d=ImageDraw.Draw(im)
+        for r,line in enumerate(qr.matrix(url)):
+            for c,on in enumerate(line):
+                if on:d.rectangle((20+c*5,20+r*5,24+c*5,24+r*5),fill=INK)
+        return im
     def route_panel(self,x,y,w,h):
         i=min(self.route_id,channels-1)
         if self.routing is None:self.routing=[[j,0,0,0] for j in range(channels)]

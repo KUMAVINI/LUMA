@@ -1,7 +1,7 @@
-import json, secrets, subprocess, threading, time, webbrowser
+import itertools, json, secrets, subprocess, threading, time, webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from collections import deque
+from collections import deque,OrderedDict
 from ipaddress import ip_address, ip_network
 
 root = Path(__file__).parent
@@ -11,14 +11,54 @@ pending = deque(maxlen=12)
 state = {}
 last = 0
 lock = threading.Lock()
+# Covers and the library are made by the player thread: a request waits here until it is answered.
+ready = threading.Condition()
+turn = itertools.count()
+wanted = OrderedDict()
+answers = OrderedDict()
+SIZES = {'144','320','640'}
+SIMPLE = {'star','shuffle','back','forward','play','pause','prev','next','ab','toggle','repeat','mute'}
+ROWS = {'up','down','drop'}
+TRACKS = {'play_track','play_album','queue_next','queue_add'}
+
+def ask(key,seconds=6):
+    with ready:
+        if key not in answers:
+            wanted[key]=None
+            ready.wait_for(lambda:key in answers,seconds)
+        wanted.pop(key,None)
+        if key in answers:answers.move_to_end(key)
+        return answers.get(key)
+def take(count):
+    with ready:
+        return [wanted.popitem(last=False)[0] for _ in range(min(count,len(wanted)))]
+def answer(key,body):
+    with ready:
+        answers[key]=body;ready.notify_all()
+        while len(answers)>300:answers.popitem(last=False)
+def forget(key):
+    with ready:answers.pop(key,None)
+
+def command(data,rev):
+    """The accepted form of a phone command, or None."""
+    cmd,value=data.get('cmd'),data.get('value')
+    number=type(value) in (int,float)
+    fresh='rev' not in data or data['rev']==rev
+    if type(cmd)==int:return cmd if 0<=cmd<1500 and fresh else None
+    if not isinstance(cmd,str):return None
+    if cmd in SIMPLE:return cmd
+    if cmd=='seek' and number and 0<=value<=1:return cmd,float(value)
+    if cmd=='volume' and number and 0<=value<=100:return cmd,float(value)
+    if cmd in ROWS and type(value)==int and 0<=value<1500 and fresh:return cmd,value
+    if cmd in TRACKS and isinstance(value,str) and len(value)==12 and value.isalnum():return cmd,value
 
 class Handler(BaseHTTPRequestHandler):
     def log_message(self,*args): pass
 
     def send(self, data, kind='application/json', code=200):
-        body = data.encode()
+        body = data if isinstance(data,bytes) else data.encode()
         self.send_response(code)
-        self.send_header('Content-Type', kind+'; charset=utf-8')
+        self.send_header('Content-Type', kind if isinstance(data,bytes) else kind+'; charset=utf-8')
         self.send_header('Cache-Control','no-store')
         self.send_header('X-Frame-Options','DENY')
         self.send_header('Content-Length',str(len(body)))
@@ -29,7 +69,20 @@ class Handler(BaseHTTPRequestHandler):
         host = '%s:%d' % self.server.server_address
         return self.headers.get('Host') == host and self.headers.get('Origin','http://'+host)=='http://'+host
 
+    def signed(self):
+        return secrets.compare_digest(self.headers.get('X-Luma','').encode(), (pin if self.server.remote else key).encode())
+
     def do_GET(self):
+        if self.server.remote and self.allowed() and self.path!='/' and self.signed():
+            part=self.path.strip('/').split('/')
+            if part==['library']:
+                job=('library',next(turn))
+                body=ask(job)
+                forget(job)
+                return self.send(body,code=200) if body else self.send('{}',code=503)
+            if len(part)==3 and part[0]=='art' and part[2] in SIZES and len(part[1])==12 and part[1].isalnum():
+                body=ask(tuple(part))
+                return self.send(body,'image/jpeg') if body else self.send('{}',code=404)
         if not self.allowed() or self.path!='/':
             return self.send('{}',code=404)
         page = 'Remote.html' if self.server.remote else 'Luma.html'
@@ -38,8 +91,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         global state,last
         remote = self.server.remote
-        if not self.allowed() or self.path!='/sync' or not secrets.compare_digest(
-            self.headers.get('X-Luma','').encode(), (pin if remote else key).encode()):
+        if not self.allowed() or self.path!='/sync' or not self.signed():
             return self.send('{}',code=403)
         try:
             size=int(self.headers['Content-Length'])
@@ -51,10 +103,11 @@ class Handler(BaseHTTPRequestHandler):
         with lock:
             now=time.monotonic()
             if remote:
-                cmd=data.get('cmd')
-                if now-last<5 and (type(cmd)==int and 0<=cmd<1500 or cmd in ('star','shuffle','back','forward','play','pause','prev','next','ab','toggle')):
-                    pending.append((now,cmd))
+                cmd=command(data,state.get('rev'))
+                if now-last<5 and cmd is not None:pending.append((now,cmd))
                 result=state if now-last<5 else {}
+                # The queue is long, so it is sent only when the phone has an older one.
+                if 'rev' in result and data.get('rev')==result['rev']:result={k:v for k,v in result.items() if k!='queue'}
             else:
                 state,last=data,now
                 result=[cmd for stamp,cmd in pending if now-stamp<4]
