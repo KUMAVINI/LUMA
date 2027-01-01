@@ -39,9 +39,7 @@ EN={
     "새로 추가": "Added",
     "위젯 편집": "Edit widgets",
     "편집 완료": "Done",
-    "숨김": "Hidden",
-    "표시": "Visible",
-    "화살표로 순서를 바꾸세요. 편집한 구성은 앱을 종료할 때 저장됩니다.": "Reorder with the arrows. Your layout is saved when you exit.",
+    "화살표로 순서를 바꾸고 스위치로 표시 여부를 정하세요. 바로 저장됩니다.": "Reorder with the arrows and show or hide with the switch. Saved right away.",
     "위젯 편집에서 홈에 표시할 항목을 선택하세요.": "Select Edit widgets to show sections on Home.",
     "첫 앨범을 추가해 보세요": "Add your first album",
     "첫 곡을 골라 보세요": "Choose your first track",
@@ -111,7 +109,6 @@ EN={
     "전체 반복": "Repeat all",
     "음소거 전환  Ctrl+M": "Mute / unmute  Ctrl+M",
     "동기화 가사": "Synced lyrics",
-    "가": "Ly",
     "같은 이름의 UTF-8 .lrc 파일이 필요합니다.": "Place a matching UTF-8 .lrc file next to the track.",
     "고정 출력에서는 재생을 일시 정지하세요": "Pause playback when using fixed output",
     "고정": "Fixed",
@@ -158,8 +155,8 @@ EN={
     "크로스페이드 · 초": "Crossfade · seconds",
     "장치 초기화 지연 · 적용 후 반영": "Startup delay · click Apply",
     "볼륨 및 출력 방식": "Volume and output mode",
-    "출력 적용": "Apply output",
-    "기존 설정 창": "More controls",
+    "전체 설정 창": "All controls",
+    "바꾼 설정이 아직 적용되지 않았습니다. 변경 적용을 누르세요.": "Your changes are not active yet. Click Apply.",
     "파라메트릭 EQ": "Parametric EQ",
     "컨볼루션": "Convolution",
     "채널 설정": "Routing",
@@ -233,10 +230,15 @@ EN={
     "연결 정보 복사": "Copy connection",
     "적용": "Apply",
     "취소": "Cancel",
+    "저장": "Save",
+    "확인": "OK",
+    "예": "Yes",
+    "아니요": "No",
     "초기화": "Reset",
     "EQ / 채널": "EQ / Routing",
     "EQ 편집": "Edit EQ",
     "LUMA   ·   고급 오디오 설정": "LUMA   ·   Advanced audio",
+    "고급 오디오 설정": "Advanced audio",
     "라이브러리 필터": "Library filters",
     "태그 필터": "Tag filters",
     "연도": "Year",
@@ -279,7 +281,6 @@ def tr(value,language=None):
     stripped=value.strip()
     if stripped in EN:return value.replace(stripped,EN[stripped])
     if stripped.startswith('✓'):return '✓   '+tr(stripped[1:].strip(),'en')
-    if value.endswith('  ˅'):return tr(value[:-3],'en')+'  ˅'
     result=re.fullmatch(r'([\d,]+)(곡|회)',value)
     if result:
         count,unit=result.groups()

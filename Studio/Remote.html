@@ -2,15 +2,15 @@
 <html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>LUMA Remote</title>
 <style>
-*{box-sizing:border-box}body{background:#111116;color:#faf9fc;margin:6vh auto;padding:22px;max-width:490px;font:15px system-ui,sans-serif}
+*{box-sizing:border-box}body{background:#111116;color:#faf9fc;margin:4vh auto;padding:22px;max-width:490px;font:15px "Segoe UI","Malgun Gothic",system-ui,sans-serif}
 header,form{display:flex;align-items:center;justify-content:space-between;gap:10px}
-b{letter-spacing:4px;color:#ff795b}button,input{border:0;border-radius:13px;padding:15px;background:#272731;color:white;font:inherit;min-width:0}
-button{cursor:pointer}button:active{background:#94503f}input{flex:1;background:#1c1c24}form{margin-top:30px}
-#pad{display:grid;grid-template-columns:1fr 1fr;gap:9px}#song{overflow-wrap:anywhere;margin:36px 0 0}#status{color:#c4c3cd;line-height:1.5}
-.primary{background:#ff795b;color:#221210;font-weight:700}#query{width:100%;margin:24px 0 10px}
-#tracks button{background:transparent;text-align:left;border-bottom:1px solid #30303b;border-radius:0;width:100%;overflow-wrap:anywhere}
+b{display:flex;align-items:center;gap:10px;font-size:22px;font-weight:600}b svg{width:32px;height:32px}button,input{border:0;border-radius:24px;min-height:48px;padding:12px 20px;background:#303038;color:#faf9fc;font:inherit;font-weight:600;min-width:0}
+button{cursor:pointer}button:active{background:#473136;color:#ff795b}input{flex:1;background:#23232b;font-weight:400}input::placeholder{color:#aaa8b4}:focus-visible{outline:2px solid #ff795b;outline-offset:2px}form{margin-top:30px}
+#pad{display:grid;grid-template-columns:1fr 1fr;gap:9px}#song{overflow-wrap:anywhere;margin:32px 0 0;font-size:24px}#status{color:#aaa8b4;line-height:1.5;margin:8px 0 20px}
+.primary{background:#fff7f2;color:#231823}#query{width:100%;margin:24px 0 10px}
+#tracks button{background:transparent;text-align:left;border-bottom:1px solid #33333d;border-radius:0;padding:12px 6px;width:100%;overflow-wrap:anywhere}
 </style>
-<header><b>LUMA / REMOTE</b><button id="locale"></button></header>
+<header><b><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#ff795b"/><path d="M8 13v6M12 9v14M16 6v20M20 10v12M24 13v6" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/></svg>LUMA</b><button id="locale"></button></header>
 <form><input type="password" id="code" required autocomplete="off"><button class="primary" id="join"></button></form>
 <h2 id="song"></h2><p id="status"></p><div id="pad"></div>
 <input id="query"><section id="tracks"></section>

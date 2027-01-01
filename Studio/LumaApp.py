@@ -1,6 +1,8 @@
 from audio_api import *
 import tkinter as tk
-from tkinter import ttk,filedialog
+from tkinter import ttk,filedialog,font as tkfont
+from functools import lru_cache
+from PIL import Image,ImageDraw,ImageFont,ImageTk,ImageOps
 import sys,time,threading,subprocess,ipaddress,json
 root=Path(__file__).resolve().parent.parent
 import os,shutil,traceback
@@ -30,9 +32,50 @@ app.withdraw()
 app.title('LUMA   ·   고급 오디오 설정')
 app.geometry('1250x835')
 
-app.minsize(980,630)
+app.minsize(1150,700)
 app.withdraw()
-bg='#111116'; panel='#202027'; fg='#faf9fc'; mint='#ff795b'; sub='#aaa8b4'
+bg='#111116'; panel='#24242d'; fg='#faf9fc'; mint='#ff795b'; sub='#aaa8b4'
+# One palette for every screen: cards and pop-ups, hairlines, pills, selected items.
+CARD=panel;LINE='#33333d';EDGE='#41414b';PILL='#303038';PALE='#fff7f2';DEEP='#231823';PICKED='#3b282a';BAR='#52525e'
+assets=Path(__file__).with_name('design')
+@lru_cache(300)
+def rounded_mask(w,h,r):
+    mask=Image.new('L',(4*w,4*h))
+    ImageDraw.Draw(mask).rounded_rectangle((0,0,4*w-1,4*h-1),r*4,fill=255)
+    return mask.resize((w,h),Image.Resampling.LANCZOS)
+@lru_cache(300)
+def shape(w,h,color,back,knob=None):
+    im=Image.new('RGB',(w,h),back);im.paste(color,(0,0),rounded_mask(w,h,h//2))
+    if knob is not None:im.paste(fg,(knob,3),rounded_mask(h-6,h-6,(h-6)//2))
+    return ImageTk.PhotoImage(im)
+pill_font=tkfont.Font(family='Malgun Gothic',size=-13,weight='bold')
+class Pill(tk.Button):
+    """Tk button with the rounded shape used in the main window."""
+    def __init__(self,parent,value,fn,light=False):
+        self.light=light;self.drawn=None
+        super().__init__(parent,command=fn,compound='center',bd=0,relief='flat',highlightthickness=0,padx=0,pady=0,cursor='hand2',font=pill_font,bg=parent['bg'],activebackground=parent['bg'],disabledforeground='#77757f')
+        self.bind('<FocusIn>',lambda e:self.draw(True));self.bind('<FocusOut>',lambda e:self.draw(False))
+        self.config(text=tr(value),fg=DEEP if light else fg,activeforeground=DEEP if light else fg)
+    def configure(self,cnf=None,**kw):
+        result=super().configure(cnf,**kw)
+        if 'text' in kw:self.draw()
+        return result
+    config=configure
+    def draw(self,focused=None):
+        if focused is None:focused=bool(self.drawn and self.drawn[1])
+        now=(self['text'],focused)
+        if now==self.drawn:return
+        self.drawn=now
+        color=('#ffd6c6' if focused else PALE) if self.light else '#4a4a56' if focused else PILL
+        super().configure(image=shape(max(44,pill_font.measure(now[0])+30),34,color,self['bg']))
+style=ttk.Style(shell);style.theme_use('clam')
+style.configure('TCombobox',fieldbackground=PILL,background=PILL,foreground=fg,arrowcolor=sub,bordercolor=PILL,lightcolor=PILL,darkcolor=PILL,selectbackground=PILL,selectforeground=fg,insertcolor=fg,padding=(9,5))
+style.map('TCombobox',fieldbackground=[('readonly',PILL)],foreground=[('readonly',fg)],background=[('active','#44444f')],bordercolor=[('focus',BAR)],lightcolor=[('focus',PILL)],arrowcolor=[('active',fg)])
+style.layout('Vertical.TScrollbar',[('Vertical.Scrollbar.trough',{'sticky':'ns','children':[('Vertical.Scrollbar.thumb',{'expand':'1','sticky':'nswe'})]})])
+style.configure('Vertical.TScrollbar',troughcolor=bg,background=BAR,bordercolor=bg,lightcolor=BAR,darkcolor=BAR,gripcount=0,width=6,arrowsize=6)
+style.map('Vertical.TScrollbar',background=[('disabled',bg),('active','#73737f')],lightcolor=[('disabled',bg)],darkcolor=[('disabled',bg)])
+for key,value in (('background',panel),('foreground',fg),('selectBackground','#473136'),('selectForeground',mint),('borderWidth',0),('highlightThickness',0)):
+    shell.option_add('*TCombobox*Listbox.'+key,value)
 app.config(bg=bg)
 app.option_add('*Font','{Malgun Gothic} 10')
 def frame(parent,color=panel):
@@ -44,13 +87,116 @@ def text(parent,value,size=10,color=fg):
 def row(parent):
     w=frame(parent,parent['bg']);w.pack(fill='x',padx=10,pady=3);return w
 def button(parent,value,fn,primary=False):
-    w=tk.Button(parent,text=tr(value),command=fn,relief='flat',bd=0,padx=12,pady=7,cursor='hand2',bg=mint if primary else '#383842',fg=bg if primary else fg,activebackground=mint)
-    w.pack(side='left',padx=3);return w
+    w=Pill(parent,value,fn,primary);w.pack(side='left',padx=3);return w
+def entry(parent,size=-14):
+    box=tk.Frame(parent,bg=bg,highlightthickness=1,highlightbackground=EDGE)
+    w=tk.Entry(box,font=('Malgun Gothic',size),bg=bg,fg=fg,insertbackground=mint,selectbackground='#5a3a36',selectforeground=fg,relief='flat',bd=0,highlightthickness=0)
+    w.pack(fill='x',padx=11,pady=7);w.box=box
+    w.bind('<FocusIn>',lambda e:box.config(highlightbackground=mint,highlightcolor=mint));w.bind('<FocusOut>',lambda e:box.config(highlightbackground=EDGE,highlightcolor=EDGE))
+    return w
+def check(parent,label,var,fn=None):
+    back=parent['bg']
+    w=tk.Checkbutton(parent,text=tr(label),variable=var,image=shape(34,18,'#484852',back,3),selectimage=shape(34,18,mint,back,19),compound='left',indicatoron=False,bd=0,relief='flat',offrelief='flat',highlightthickness=0,padx=4,bg=back,fg=fg,selectcolor=back,activebackground=back,activeforeground=fg,cursor='hand2')
+    if fn:w.config(command=fn)
+    w.pack(side='left',padx=5);return w
 def scale(parent,lo,hi,v,fn):
-    w=tk.Scale(parent,from_=lo,to=hi,orient='horizontal',resolution=.1,showvalue=False,highlightthickness=0,bd=0,width=7,sliderlength=14,bg=mint,troughcolor='#494851',activebackground=fg)
+    w=tk.Scale(parent,from_=lo,to=hi,orient='horizontal',resolution=.1,showvalue=False,highlightthickness=0,bd=0,width=6,sliderlength=12,sliderrelief='flat',bg=fg,troughcolor='#505059',activebackground=mint)
     w.set(v);w.configure(command=fn);w.pack(side='left',fill='x',expand=True,padx=8);return w
 import random,sqlite3
-from tkinter import messagebox,simpledialog
+from ctypes import wintypes as win
+user=ct.windll.user32
+user.GetAncestor.restype=win.HWND
+def frame_of(w):
+    return win.HWND(user.GetAncestor(win.HWND(w.winfo_id()),2))
+def dwm(hwnd,key,value):
+    ct.windll.dwmapi.DwmSetWindowAttribute(hwnd,key,ct.byref(ct.c_int(value)),4)
+def drop_caption(hwnd,bits=0x00c00000,tone=0x161111):
+    # tone (BGR) colours the thin strip Windows keeps above a resizable window.
+    style=user.GetWindowLongW(hwnd,-16)
+    if style&bits:
+        user.SetWindowLongW(hwnd,-16,style&~bits)
+        if bits&0x40000:user.SetWindowLongW(hwnd,-20,user.GetWindowLongW(hwnd,-20)&~0x301)  # no raised dialog edge
+        user.SetWindowPos(hwnd,None,0,0,0,0,0x37)
+        dwm(hwnd,20,1);dwm(hwnd,35,tone)
+modal=None
+def owner():
+    try:return app if shell.focus_get().winfo_toplevel() is app else shell
+    except (AttributeError,KeyError):return shell
+def sheet(name):
+    """Separate window with the surface, header and close mark of the pop-ups in the main window."""
+    w=tk.Toplevel(shell,bg=panel);w.withdraw();w.title('LUMA · '+name);w.owner=owner()
+    head=frame(w);head.pack(fill='x')
+    label=tk.Label(head,text=name,font=('Malgun Gothic',-17,'bold'),bg=panel,fg=fg,anchor='w');label.pack(side='left',padx=(20,48),pady=13)
+    mark=tk.Label(head,text=chr(0xe8bb),font=('Segoe MDL2 Assets',-12),bg=panel,fg=sub,cursor='hand2',padx=12,pady=12);mark.pack(side='right',padx=8)
+    mark.bind('<Enter>',lambda e:mark.config(fg=fg));mark.bind('<Leave>',lambda e:mark.config(fg=sub))
+    mark.bind('<ButtonRelease-1>',lambda e:w.destroy())
+    def drag_window(e):
+        user.ReleaseCapture();user.PostMessageW(frame_of(w),0xa1,2,(e.x_root&65535)|((e.y_root&65535)<<16))
+    for item in (head,label):item.bind('<Button-1>',drag_window)
+    tk.Frame(w,bg=EDGE,height=1).pack(fill='x',padx=15)
+    w.body=frame(w);w.body.pack(fill='both',expand=True,padx=20,pady=(16,18))
+    w.bind('<Escape>',lambda e:w.destroy())
+    return w
+def present(w,target=None,hold=False,fixed=True):
+    global modal
+    w.attributes('-alpha',0);w.update_idletasks()
+    a,b=w.winfo_reqwidth(),w.winfo_reqheight();o=w.owner
+    if hold and o.winfo_viewable():w.transient(o)
+    w.deiconify();w.update_idletasks()
+    hwnd=frame_of(w);bits=0x00c40000 if fixed else 0x00c00000
+    drop_caption(hwnd,bits,0x2d2424);dwm(hwnd,33,2);dwm(hwnd,34,0x5c5050)
+    for event in ('<Map>','<Configure>'):w.bind(event,lambda e:drop_caption(frame_of(w),bits,0x2d2424) if e.widget is w else None,add='+')
+    w.geometry(f'{a}x{b}+{o.winfo_rootx()+(o.winfo_width()-a)//2}+{o.winfo_rooty()+(o.winfo_height()-b)//2}')
+    w.minsize(a,b)
+    if fixed:w.maxsize(a,b)
+    w.update_idletasks();w.attributes('-alpha',1)
+    if hold:
+        modal=w;w.grab_set()
+    (target or w).focus_force()
+def confirm(name,message,loud=False,single=False):
+    """Question in the house style. Loud output warnings start on the safe answer."""
+    w=sheet(tr(name));answer=[]
+    tk.Label(w.body,text=tr(message),font=('Malgun Gothic',-14),bg=panel,fg=fg,justify='left',anchor='w',wraplength=390).pack(fill='x')
+    r=frame(w.body);r.pack(fill='x',pady=(22,0))
+    def reply(v):
+        answer.append(v);w.destroy()
+    yes=Pill(r,'확인' if single else '예',lambda:reply(True),True);yes.pack(side='right')
+    no=yes
+    if not single:
+        no=Pill(r,'아니요',lambda:reply(False));no.pack(side='right',padx=8)
+    picked=no if loud else yes
+    def pick(b):
+        nonlocal picked
+        picked=b
+        for other in (yes,no):other.draw(other is b)
+    w.bind('<Left>',lambda e:pick(no));w.bind('<Right>',lambda e:pick(yes))
+    w.bind('<Tab>',lambda e:(pick(yes if picked is no else no),'break')[1])
+    for key in ('<Return>','<space>'):w.bind(key,lambda e:picked.invoke())
+    pick(picked);present(w,None,True);shell.wait_window(w)
+    return bool(answer and answer[0])
+def inform(name,message):confirm(name,message,single=True)
+def prompt(name,note,value,parse,fn,accept='적용'):
+    """One text field. parse raises ValueError for input that cannot be used."""
+    w=sheet(name)
+    tk.Label(w.body,text=note,font=('Malgun Gothic',-13),bg=panel,fg=sub,anchor='w').pack(fill='x')
+    ent=entry(w.body,-19);ent.config(width=25);ent.box.pack(fill='x',pady=(8,0));ent.insert(0,value);ent.select_range(0,'end')
+    def paint(back,edge):
+        ent.config(bg=back);ent.box.config(bg=back,highlightbackground=edge,highlightcolor=edge)
+    def submit(*args):
+        try:v=parse(ent.get())
+        except ValueError:
+            paint('#4a2730','#e0566a');return
+        w.destroy();fn(v)
+    ent.bind('<Key>',lambda e:paint(bg,mint) if e.keysym!='Return' else None)
+    r=frame(w.body);r.pack(fill='x',pady=(18,0))
+    Pill(r,accept,submit,True).pack(side='right');Pill(r,'취소',w.destroy).pack(side='right',padx=8)
+    w.bind('<Return>',submit);present(w,ent,True)
+def reader(name,content,width,height):
+    w=sheet(name)
+    bar=ttk.Scrollbar(w.body);bar.pack(side='right',fill='y',padx=(6,0))
+    t=tk.Text(w.body,width=width,height=height,wrap='word',font=('Malgun Gothic',-13),bg=bg,fg=fg,bd=0,highlightthickness=0,padx=18,pady=14,spacing1=2,selectbackground='#5a3a36',yscrollcommand=bar.set)
+    t.pack(fill='both',expand=True);bar.config(command=t.yview);t.insert('end',content);t.config(state='disabled')
+    present(w,t,fixed=False)
 db=sqlite3.connect(':memory:' if test else str((data/'music.db')))
 db.executescript("""CREATE TABLE IF NOT EXISTS tracks(path TEXT PRIMARY KEY,fav INTEGER DEFAULT 0,plays INTEGER DEFAULT 0,last REAL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS lists(name TEXT PRIMARY KEY,items TEXT);""")
@@ -75,10 +221,14 @@ def select_list(name):
     songs[:]=items;search.delete(0,'end');refresh()
     title.config(text=tr('곡을 선택하세요'));persist()
 def save_list():
-    name=simpledialog.askstring(tr('목록'),tr('목록 이름'))
-    if name and name not in ('전체','최근','즐겨찾기','@queue'):
-        if db.execute('SELECT 1 FROM lists WHERE name=?',(name,)).fetchone() and not messagebox.askyesno(tr('목록 저장'),tr(f'{name} 목록을 덮어쓸까요?')):return
+    def name_of(value):
+        value=value.strip()
+        if not value or value in ('전체','최근','즐겨찾기','@queue'):raise ValueError
+        return value
+    def store(name):
+        if db.execute('SELECT 1 FROM lists WHERE name=?',(name,)).fetchone() and not confirm('목록 저장',tr(f'{name} 목록을 덮어쓸까요?')):return
         persist(name);lists();desk.notify('재생목록을 저장했습니다')
+    prompt(tr('목록 저장'),tr('목록 이름'),'',name_of,store,'저장')
 def lists():
     picker['values']=[tr(n) for n in ['전체','최근','즐겨찾기']]+[s for s, in db.execute("SELECT name FROM lists WHERE name!='@queue'")]
 def star():
@@ -101,7 +251,9 @@ try: prefs=json.loads(settings.read_text())
 except Exception:prefs={}
 songs=[];index=-1;duration=0;active=False;drag=False;remote=None
 top=row(app)
-tk.Label(top,text='◉  L U M A     /    NATIVE',bg=bg,fg=mint,font=('Segoe UI',15,'bold')).pack(side='left',padx=8)
+logo=Image.new('RGB',(28,28),bg);mark=Image.open(assets/'mark.png').convert('RGBA').resize((28,28),Image.Resampling.LANCZOS);logo.paste(mark,(0,0),mark)
+logo=ImageTk.PhotoImage(logo);tk.Label(top,image=logo,bg=bg).pack(side='left',padx=(8,10))
+tk.Label(top,text='고급 오디오 설정',bg=bg,fg=fg,font=('Malgun Gothic',-20,'bold')).pack(side='left',padx=(0,18),pady=6)
 mode=ttk.Combobox(top,state='readonly',values=['라이브러리','간편 재생','스튜디오','직접 구성'],width=13)
 mode.current(prefs.get('mode',2));mode.pack(side='right',padx=8)
 main=frame(app,bg)
@@ -114,7 +266,7 @@ def layout(*args):
     for child in custom.winfo_children():child.destroy()
     if m==3:
         for name,var in zip(['목록','DSP','순서 반전'],flags):
-            tk.Checkbutton(custom,text=tr(name),variable=var,command=layout,bg=bg,fg=fg,selectcolor=panel,activebackground=bg,activeforeground=mint).pack(side='left')
+            check(custom,name,var,layout)
     boxes=[library,deck,dsp]
     if m==3 and flags[2].get():boxes.reverse()
     for box in boxes:
@@ -122,14 +274,13 @@ def layout(*args):
         if box==dsp and (m<2 or m==3 and not flags[1].get()):continue
         box.pack(side='left',expand=True,fill='both',padx=5)
 mode.bind('<<ComboboxSelected>>',layout)
-text(library,'LIBRARY',11,mint)
-search=tk.Entry(library,bg=bg,fg=fg,insertbackground=mint,relief='flat')
-search.pack(fill='x',padx=12,ipady=7)
-listing=tk.Listbox(library,bg=panel,fg=fg,selectbackground=mint,selectforeground=bg,bd=0,highlightthickness=0,width=25,activestyle='none')
+text(library,'라이브러리',12)
+search=entry(library)
+search.box.pack(fill='x',padx=12)
+listing=tk.Listbox(library,bg=panel,fg=fg,selectbackground='#473136',selectforeground=mint,bd=0,highlightthickness=0,width=25,activestyle='none')
 listing.pack(fill='both',expand=True,padx=12,pady=8)
 visible=[]
 import wave
-from functools import lru_cache
 dll.metadata.argtypes=[P];dll.metadata.restype=P
 dll.endpoint.argtypes=[I,D];dll.endpoint.restype=D
 @lru_cache(maxsize=20000)
@@ -151,12 +302,13 @@ def hardware():
     n=device.current()-1
     v=dll.endpoint(n,-1)
     if v<0:
-        messagebox.showinfo(tr('DAC'),tr('선택한 출력의 하드웨어 볼륨 제어가 지원되지 않습니다.'));return
-    value=simpledialog.askinteger(tr('하드웨어 볼륨'),tr('장치 전체에 적용됩니다 (%)'),initialvalue=round(v*100),minvalue=0,maxvalue=100)
-    if value is not None and dll.endpoint(n,value/100)<0:messagebox.showerror(tr('DAC'),tr('변경 실패'))
+        inform('DAC','선택한 출력의 하드웨어 볼륨 제어가 지원되지 않습니다.');return
+    def change(value):
+        if dll.endpoint(n,round(value)/100)<0:inform('DAC','변경 실패')
+    desk.number('하드웨어 볼륨',round(v*100),0,100,change,tr('장치 전체에 적용됩니다 (%)'))
 def switch():
     if direct.get():
-        if not messagebox.askyesno(tr('PCM Direct'),tr('16/24비트 PCM WAV 및 지원 DAC의 DSF DoP 전용입니다. DSP와 볼륨을 우회해 최대 레벨로 출력합니다. 앰프를 낮췄나요?')):
+        if not confirm('PCM Direct','16/24비트 PCM WAV 및 지원 DAC의 DSF DoP 전용입니다. DSP와 볼륨을 우회해 최대 레벨로 출력합니다. 앰프를 낮췄나요?',True):
             direct.set(False);return
         exclusive.set(True);auto.set(True);multi.set(True)
     dll.set(7,0);dll.unqueue()
@@ -179,7 +331,7 @@ def refresh(*args):
     listing.delete(0,'end');visible.clear()
     for i,p in enumerate(songs):
         if search.get().casefold() in (str(p)+' '+desc(p)).casefold():
-            visible.append(i);listing.insert('end',('★ ' if p in favorites else '')+f'{i+1:02}   {desc(p)}')
+            visible.append(i);listing.insert('end',('♥ ' if p in favorites else '')+f'{i+1:02}   {desc(p)}')
     if index in visible:
         n=visible.index(index);listing.selection_set(n);listing.see(n)
 search.bind('<KeyRelease>',refresh)
@@ -199,12 +351,10 @@ def add(folder=False):
     if index<0 and songs and not direct.get():choose(0,False)
     return True
 button(top,'＋ 음악',add,True);button(top,'폴더',lambda:add(True))
-text(deck,'NOW PLAYING',11,mint)
+text(deck,'재생 중',12)
 art=tk.Canvas(deck,width=245,height=162,bg=panel,highlightthickness=0);art.pack(pady=6)
-for r in range(78,18,-3):
-    art.create_oval(122-r,81-r,122+r,81+r,outline='#486164' if r%2 else '#284347',width=2)
-art.create_oval(98,57,146,105,fill=mint,outline='')
-art.create_oval(118,77,126,85,fill=panel,outline='')
+blank=Image.new('RGB',(160,160),panel);blank.paste(Image.open(assets/'sleeve.png').convert('RGB').crop((0,90,800,680)).resize((160,160)),(0,0),rounded_mask(160,160,10))
+blank=ImageTk.PhotoImage(blank);art.create_image(122,81,image=blank)
 title=text(deck,'음악을 추가하세요',14);title.config(wraplength=270,height=2)
 clock=text(deck,'00:00     /     00:00',10,sub)
 pos=scale(row(deck),0,100,0,None)
@@ -250,7 +400,7 @@ def choose(i,start=True):
     if songs[i].suffix.lower()=='.dsf':
         if not direct.get():
             status.config(text=tr('DSF는 DoP 호환 DAC에서만 Direct로 선택하세요'));index=-1;return
-        if not messagebox.askyesno(tr('DSD over PCM'),tr(f'{device.get()} · {r}Hz 24bit DoP 지원을 확인했나요? 미지원 장치에서는 잡음이 발생합니다.')):
+        if not confirm('DSD over PCM',f'{device.get()} · {r}Hz 24bit DoP 지원을 확인했나요? 미지원 장치에서는 잡음이 발생합니다.',True):
             index=-1;return
         sourceformat=f'DSF {r*16} → DoP'
         active=False
@@ -284,7 +434,7 @@ def volume(v):
     dll.set(6,float(v)/100);vol.config(text=tr(f'볼륨   {float(v):.0f}%'))
 volume(35);volumeSlider=scale(row(deck),0,100,35,volume)
 meter=tk.Canvas(deck,width=200,height=6,bg=bg,highlightthickness=0);meter.pack(fill='x',padx=16,pady=8)
-text(dsp,'DSP   /   64-BIT',11,mint)
+text(dsp,'DSP',12)
 sliders=[];labels=[]
 def band(i,name):
     r=row(dsp)
@@ -304,22 +454,20 @@ def toggle():
     global wet
     wet=not wet;dll.set(9,wet);pathinfo();irbtn.config(text=tr('IR 켜짐' if wet else 'IR 꺼짐'))
 r=row(dsp);abtn=button(r,'보정 켜짐',ab,True);button(r,'초기화',lambda:resetEQ())
-text(dsp,'CONVOLUTION',10,sub)
+text(dsp,'컨볼루션',12)
 def loadir():
     global loadedIR
     p=filedialog.askopenfilename(filetypes=[('Filter','*.wav *.cfg *.zip')])
     if not p:return
     try:result=package(p,rate,channels)
-    except Exception as err:messagebox.showerror(tr('IR'),tr(str(err)));return
+    except Exception as err:inform('IR',str(err));return
     ir.config(text=tr(result));loadedIR=p;irbtn.config(state='normal');pathinfo()
 r=row(dsp);button(r,'WAV · CFG · ZIP',loadir);irbtn=button(r,'IR 켜짐',toggle);irbtn.config(state='disabled')
 ir=text(dsp,'원본 필터 이득 적용',9,sub);ir.config(wraplength=245)
-status=text(app,'장치 선택',10,mint)
+status=text(app,'장치 선택',10,sub)
 out=row(app)
 device=ttk.Combobox(out,state='readonly',width=28);device.pack(side='left',padx=4)
 exclusive=tk.BooleanVar();auto=tk.BooleanVar(value=True);multi=tk.BooleanVar()
-def check(r,label,var):
-    tk.Checkbutton(r,text=label,variable=var,bg=r['bg'],fg=fg,selectcolor=panel,activebackground=panel,activeforeground=mint).pack(side='left')
 check(out,'독점',exclusive);check(out,'원본 Hz',auto);check(out,'다채널',multi)
 dll.deviceKey.restype=ct.c_wchar_p
 output_ids=[]
@@ -361,8 +509,9 @@ def switch_endpoint(i):
     status.config(text=tr('출력 연결 실패 · 다른 장치 또는 공유 모드를 선택하세요'))
     return status['text']
 
+used=(True,False)  # source rate and multichannel choices behind the open stream
 def open_device(r,c,wanted=0):
-    global actual_bits,current_id
+    global actual_bits,current_id,used
     global active,rate,channels,source,actual_ex,index,duration
     dll.stopDevice();active=False;index=-1;duration=0
     if not dll.prepare(r,c):
@@ -379,6 +528,7 @@ def open_device(r,c,wanted=0):
     current_id=output_ids[device.current()] if active else None
     if not active:
         status.config(text=tr('장치 열기 실패 · 독점, 원본 Hz, 다채널 설정을 확인하세요'));return False
+    used=(auto.get(),multi.get())
     dll.set(10,float(delay.get()));pathinfo();return True
 def connect():
     i=index;at=dll.get(0);was=dll.get(1)
@@ -398,10 +548,7 @@ def apply():
 def combo(r,values,width=9):
     w=ttk.Combobox(r,values=values,state='readonly',width=width);w.current(0);w.pack(side='left',padx=3);return w
 def showformats():
-    w=tk.Toplevel(app);w.title(device.get())
-    t=tk.Text(w,width=62,height=23);t.pack()
-    t.insert('end',('WASAPI · Reported formats / EX exclusive\n' if i18n.lang=='en' else 'WASAPI · 드라이버 보고 형식 / EX 독점\n')+(dll.formats(device.current()-1).decode() or tr('정보 없음')))
-    t.config(state='disabled')
+    reader(tr('지원 형식')+'  ·  '+device.get(),('WASAPI · Reported formats / EX exclusive\n' if i18n.lang=='en' else 'WASAPI · 드라이버 보고 형식 / EX 독점\n')+(dll.formats(device.current()-1).decode() or tr('정보 없음')),62,20)
 device.bind('<<ComboboxSelected>>',profile)
 button(out,'적용',apply,True);button(out,'검색',scan);button(out,'지원 형식',showformats)
 options=row(app)
@@ -410,16 +557,16 @@ def caption(r,s):tk.Label(r,text=tr(s),bg=r['bg'],fg=sub).pack(side='left')
 caption(options,' 페이드 s');fade=combo(options,['0','0.5','1','2','3','5','8'],4)
 caption(options,' 시작 지연 ms');delay=combo(options,['0','100','250','500','1000','2000'],5)
 for v in (fade,repeat):v.bind('<<ComboboxSelected>>',lambda _:queue())
-button(options,'셔플',shuffle);button(options,'★',star)
+button(options,'셔플',shuffle);button(options,'♥',star)
 def removeIR():
     global loadedIR
     dll.beginIR();dll.commitIR();loadedIR='';ir.config(text=tr('필터 없음'));irbtn.config(state='disabled');pathinfo()
 button(options,'IR 제거',removeIR)
 def fixed():
-    if messagebox.askyesno(tr('고정 볼륨'),tr('100% 출력으로 전환합니다. 앰프 볼륨을 낮췄나요?')):
+    if confirm('고정 볼륨','100% 출력으로 전환합니다. 앰프 볼륨을 낮췄나요?',True):
         volumeSlider.set(100);volume(100);volumeSlider.config(state='disabled')
 button(options,'고정 100%',fixed);button(options,'가변',lambda:volumeSlider.config(state='normal'))
-picker=ttk.Combobox(library,state='readonly',width=15);picker.pack(fill='x',padx=10,pady=4,before=search);picker.set('저장 목록 / 기록');lists()
+picker=ttk.Combobox(library,state='readonly',width=15);picker.pack(fill='x',padx=10,pady=4,before=search.box);picker.set('저장 목록 / 기록');lists()
 picker.bind('<<ComboboxSelected>>',lambda _:select_list(['전체','최근','즐겨찾기'][picker.current()] if 0<=picker.current()<3 else picker.get()))
 button(top,'목록 저장',save_list)
 bands=prefs.get('bands',[[v,0,1,-1,0] for v in [60,250,1000,4000,12000]+[1000]*27])
@@ -441,7 +588,7 @@ def loadeq():
         if len(bs)!=32 or not -12<=data['pre']<=0 or not 0<=data['cross']<=100:raise ValueError
         for h,d,q,ch,k in bs:
             if not(0<h<=100000 and abs(d)<=12 and .05<=q<=100 and type(ch)==type(k)==int and -1<=ch<=7 and 0<=k<=5):raise ValueError
-    except Exception:messagebox.showerror(tr('EQ'),tr('잘못된 설정 파일'));return
+    except Exception:inform('EQ','잘못된 설정 파일');return
     cross.set(data['cross']);dll.set(11,cross.get()/100);sliders[0].set(data['pre'])
     bands[:]=bs
     for i,b in enumerate(bands):
@@ -450,7 +597,7 @@ def loadeq():
 def advanced():
     app.withdraw();shell.deiconify();shell.lift();desk.module='파라메트릭 EQ';desk.nav('사운드')
 button(options,'EQ / 채널',advanced,True)
-tk.Checkbutton(options,text='Direct',variable=direct,command=switch,bg=bg,fg=fg,selectcolor=panel).pack(side='left')
+check(options,'Direct',direct,switch)
 button(options,'DAC 볼륨',hardware)
 
 def network():
@@ -472,11 +619,8 @@ def cover():
     global lyric_rows
     art.delete('photo');lyric_rows=[];art.photo=None
     if index<0:return
-    p=songs[index];raw=ct.create_string_buffer(160*160*3)
-    for f in (p.parent/'cover.jpg',p.parent/'folder.jpg',p.parent/'cover.png',p):
-        if f.is_file() and dll.artwork(str(f),raw):
-            art.photo=tk.PhotoImage(data=b'P6\n160 160\n255\n'+raw.raw,format='PPM')
-            art.create_image(122,81,image=art.photo,tags='photo');break
+    p=songs[index];plate=Image.new('RGB',(160,160),panel);plate.paste(thumb(p,160),(0,0),rounded_mask(160,160,10))
+    art.photo=ImageTk.PhotoImage(plate);art.create_image(122,81,image=art.photo,tags='photo')
     lrc=p.with_suffix('.lrc')
     if lrc.is_file() and lrc.stat().st_size<2**20:
         for line in lrc.read_text(encoding='utf-8-sig',errors='replace').splitlines():
@@ -484,23 +628,40 @@ def cover():
                 lyric_rows.append((int(m)*60+float(sec),line.split(']')[-1]))
         lyric_rows.sort()
 def lyricWindow():
-    w=tk.Toplevel(app);w.title('Lyrics');w.config(bg=bg)
-    line=text(w,'',16,mint);line.config(wraplength=465,width=34,height=5)
+    w=sheet(tr('동기화 가사'))
+    name=tk.Label(w.body,font=('Malgun Gothic',-13),bg=panel,fg=sub);name.pack(fill='x')
+    line=tk.Label(w.body,width=36,height=4,font=('Malgun Gothic',-20,'bold'),bg=panel,wraplength=460);line.pack(fill='both',expand=True)
+    shown=None
     def sync():
+        nonlocal shown
         if not w.winfo_exists():return
-        t=dll.get(0)
-        line.config(text=next((s for x,s in reversed(lyric_rows) if x<=t),'…' if lyric_rows else tr('같은 이름의 UTF-8 .lrc 파일이 필요합니다.')))
+        t=dll.get(0);p=songs[index] if 0<=index<len(songs) else None
+        words=next((s for x,s in reversed(lyric_rows) if x<=t),'…') if lyric_rows else tr('같은 이름의 UTF-8 .lrc 파일이 필요합니다.')
+        now=(tags(p)[0] or p.stem if p else tr('재생 중인 곡 없음'),words,bool(lyric_rows))
+        if now!=shown:
+            shown=now;name.config(text=now[0])
+            line.config(text=words,fg=fg if lyric_rows else sub,font=('Malgun Gothic',-20 if lyric_rows else -15,'bold'),height=4 if lyric_rows else 5)
         w.after(150,sync)
-    sync()
+    sync();present(w,fixed=False)
 def mini():
-    w=tk.Toplevel(app);w.config(bg=bg);w.title('LUMA Mini');w.attributes('-topmost',True)
-    label=text(w,'',11,mint);label.config(width=38)
-    r=row(w)
-    button(r,'이전',lambda:choose(index-1));button(r,'재생 / 정지',go.invoke,True)
-    button(r,'다음',lambda:choose(index+1));button(r,'★',star)
+    w=sheet(tr('미니 플레이어'));w.attributes('-topmost',True)
+    c=tk.Canvas(w.body,width=340,height=126,bg=panel,highlightthickness=0);c.pack()
+    spots=[(74,lambda:desk.step(-1)),(134,lambda:desk.toggle()),(194,lambda:desk.step(1)),(262,star)]
+    shown=None
+    def at(x,y):return next((fn for xx,fn in spots if abs(x-xx)<26 and y>72),None)
+    def press_mini(e):
+        fn=at(e.x,e.y)
+        if fn:fn()
+    c.bind('<Button-1>',press_mini);c.bind('<Motion>',lambda e:c.config(cursor='hand2' if at(e.x,e.y) else ''))
     def sync():
-        if w.winfo_exists():label.config(text=title['text']);w.after(500,sync)
-    sync()
+        nonlocal shown
+        if not w.winfo_exists():return
+        p=songs[index] if 0<=index<len(songs) else None
+        now=(p,bool(dll.get(1)),p in favorites,i18n.lang)
+        if now!=shown:
+            shown=now;desk.paint_mini(c,p,now[1])
+        w.after(200,sync)
+    sync();present(w)
 def move(delta):
     global index
     if not listing.curselection():return
@@ -519,10 +680,10 @@ def backup():
     if f and Path(f).resolve()!=(globals()['data']/'music.db').resolve():
         targetdb=sqlite3.connect(f);db.backup(targetdb);targetdb.close()
 def focus():
-    w=tk.Toplevel(app);w.title(tr('라이브러리 필터'));w.config(bg=bg)
+    w=sheet(tr('라이브러리 필터'))
     fields=[]
     for label in ['곡','아티스트','앨범','장르','연도','파일 경로']:
-        r=row(w);caption(r,label);x=tk.Entry(r,width=36);x.pack(side='right');fields.append(x)
+        r=frame(w.body);r.pack(fill='x',pady=4);caption(r,label);x=entry(r);x.config(width=32);x.box.pack(side='right');fields.append(x)
     def submit():
         global index
         filt=[x.get().casefold() for x in fields]
@@ -530,8 +691,9 @@ def focus():
         result=[p for p in allpaths if all(a in b.casefold() for a,b in zip(filt,tags(p)+[str(p)]))]
         if result:
             dll.set(7,0);index=-1;cover();songs[:]=result;search.delete(0,'end');refresh();persist();title.config(text=tr('곡을 선택하세요'));w.destroy()
-        else:messagebox.showinfo(tr('검색'),tr('일치하는 곡이 없습니다.'))
-    button(row(w),'대기열에 검색 결과 열기',submit,True)
+        else:inform('검색','일치하는 곡이 없습니다.')
+    r=frame(w.body);r.pack(fill='x',pady=(16,0));Pill(r,'대기열에 검색 결과 열기',submit,True).pack(side='right')
+    w.bind('<Return>',lambda e:submit());present(w,fields[0])
 watchdirs=prefs.get('watch',[])
 inbox=mailbox.SimpleQueue()
 def monitor():
@@ -560,13 +722,15 @@ def key(e):
     go.invoke();return 'break'
 app.bind('<space>',key);app.bind('<F11>',fullscreen);app.bind('<Escape>',lambda _:app.attributes('-fullscreen',False))
 app.bind('<Control-f>',lambda _:search.focus_set());app.bind('<Control-Right>',lambda _:choose(index+1));app.bind('<Control-Left>',lambda _:choose(index-1))
-menus=tk.Menu(app);app.config(menu=menus)
+menus=frame(app,bg);menus.pack(fill='x',padx=10,pady=3,after=top)
+def drop_menu(m,b):m.tk_popup(b.winfo_rootx(),b.winfo_rooty()+b.winfo_height()+4)
 for name,items in [
  ('라이브러리',[('태그 필터',focus),('폴더 자동 수집 추가',watch),('자동 수집 중지',watchdirs.clear),('DB 백업',backup)]),
  ('대기열',[('위로',lambda:move(-1)),('아래로',lambda:move(1)),('목록에서 제거',lambda:move(0))]),
  ('화면',[('미니 플레이어',mini),('전체 화면   F11',fullscreen),('동기화 가사',lyricWindow)]),
  ('DSP',[('EQ 편집',advanced),('EQ 저장',saveeq),('EQ 열기',loadeq),('IR 열기',loadir)])]:
-    m=tk.Menu(menus,tearoff=0);menus.add_cascade(label=name,menu=m)
+    m=tk.Menu(menus,tearoff=0,bg=panel,fg=fg,activebackground='#473136',activeforeground=mint,bd=0,relief='flat',font=('Malgun Gothic',-14))
+    b=button(menus,name,None);b.config(command=lambda m=m,b=b:drop_menu(m,b))
     for label,fn in items:m.add_command(label=label,command=fn)
 if not test:
     threading.Thread(target=monitor,daemon=True).start();collect()
@@ -586,7 +750,7 @@ def tick():
     clock.config(text=stamp(now)+'     /     '+stamp(max(0,duration)))
     go.config(text=tr('정지' if running else '재생'))
     peak=dll.get(3) if running else 0
-    meter.delete('all');meter.create_rectangle(0,0,meter.winfo_width()*min(1,peak),7,fill=mint if peak<1 else '#ff7856')
+    meter.delete('all');meter.create_rectangle(0,0,meter.winfo_width()*min(1,peak),7,fill=mint if peak<1 else '#e0566a')
     if remote:
         with server.lock:
             server.last=time.monotonic()
@@ -628,16 +792,19 @@ def select_language(code):
         desk.dismiss_outputs()
         if not desk.query:desk.placeholder(True)
         desk.request()
-    if not test and 'desk' in globals():
-        prefs['language']=code
-        settings.write_text(json.dumps(prefs),encoding='utf-8')
+    save_settings()
 
 
 
+def save_settings():
+    if test or 'desk' not in globals():return
+    settings.write_text(json.dumps(dict(language=i18n.lang,widgets=desk.widgets,hidden=list(desk.hidden),activity=desk.activity_mode,pre=sliders[0].get(),feed=cross.get(),sort=desk.order,watch=watchdirs,mode=mode.current(),bands=bands,devices=profiles,flags=[v.get() for v in flags])),encoding='utf-8')
 def close():
+    if modal is not None and modal.winfo_exists():
+        modal.lift();modal.focus_force();return
     dll.shutdownAudio()
     db.close()
-    if not test:settings.write_text(json.dumps(dict(language=i18n.lang,widgets=desk.widgets,hidden=list(desk.hidden),activity=desk.activity_mode,pre=sliders[0].get(),feed=cross.get(),sort=desk.order,watch=watchdirs,mode=mode.current(),bands=bands,devices=profiles,flags=[v.get() for v in flags])))
+    save_settings()
     shell.destroy()
 app.protocol('WM_DELETE_WINDOW',app.withdraw)
 shell.protocol('WM_DELETE_WINDOW',close)
@@ -645,10 +812,7 @@ scan();layout();profile();select_list('@queue')
 for i,b in enumerate(bands):
     dll.bandConfig(i,*b)
     if i<5:sliders[i+1].set(b[1]);labels[i+1].config(text=f'{b[0]:g} Hz')
-from PIL import Image,ImageDraw,ImageFont,ImageTk,ImageOps
-import hashlib
-assets=Path(__file__).with_name('design')
-WHT='#faf9fc';GREY='#aaa8b4';CORAL='#ff795b';INK='#111116';SIDE='#19191f'
+WHT=fg;GREY=sub;CORAL=mint;INK=bg;SIDE='#19191f'
 @lru_cache(160)
 def font(size,bold,korean,symbol):
     name='segmdl2' if symbol else ('malgunbd' if bold else 'malgun') if korean else 'seguisb' if bold else 'segoeui'
@@ -664,20 +828,10 @@ def thumb(p,n):
             return Image.frombytes('RGB',(160,160),raw.raw).resize((n,n),Image.Resampling.LANCZOS)
     im=asset('sleeve.png').crop((0,90,800,680)).resize((n,n))
     return ImageOps.colorize(im.convert('L'),'#151326',['#ff9361','#a998f0','#6cc6ba','#fa8c9b','#8cb9f5'][sum(p.parent.name.encode())%5])
-from ctypes import wintypes as win
-user=ct.windll.user32
-user.GetAncestor.restype=win.HWND
 def wrapper():
-    return win.HWND(user.GetAncestor(win.HWND(shell.winfo_id()),2))
+    return frame_of(shell)
 def trim_frame(event=None):
-    if event is not None and event.widget is not shell:return
-    hwnd=wrapper()
-    style=user.GetWindowLongW(hwnd,-16)
-    if style&0x00c00000:
-        user.SetWindowLongW(hwnd,-16,style&~0x00c00000)
-        user.SetWindowPos(hwnd,None,0,0,0,0,0x37)
-        dark=ct.c_int(1)
-        ct.windll.dwmapi.DwmSetWindowAttribute(hwnd,20,ct.byref(dark),4)
+    if event is None or event.widget is shell:drop_caption(wrapper())
 def zoom():
     if shell.attributes('-fullscreen'):shell.attributes('-fullscreen',False)
     else:shell.state('normal' if user.IsZoomed(wrapper()) else 'zoomed')
@@ -896,7 +1050,7 @@ class Desk:
         self.menu_active=next((i for i,(label,fn) in enumerate(self.menu_items) if label.strip().startswith('✓')),0)
         self.menu_count=min(len(self.menu_items),max(3,min(10,(self.h-142)//42)))
         self.menu_top=max(0,min(len(self.menu_items)-self.menu_count,self.menu_active-2))
-        width=min(450,max(244,round(max(font(14,False,True,False).getlength(label) for label,_ in self.menu_items))+82))
+        width=min(450,max(244,round(max(font(14,True,True,False).getlength(label) for label,_ in self.menu_items))+92))
         height=self.menu_count*42+18+(39 if self.menu_title else 0)
         left=max(9,min(self.w-width-10,px-shell.winfo_rootx()-20))
         py=py-shell.winfo_rooty()
@@ -911,24 +1065,24 @@ class Desk:
             self.menu_surface(left,top,width,height)
             if self.menu_title:
                 self.txt(20,23,self.menu_title,13,GREY,True,width-42,raw=True)
-                self.d.line((15,41,width-15,41),fill='#42424e')
+                self.d.line((15,41,width-15,41),fill=EDGE)
             for j in range(self.menu_count):
                 i=j+self.menu_top;label=self.menu_items[i][0]
                 y=9+(39 if self.menu_title else 0)+j*42
                 selected=label.strip().startswith('✓')
-                if i==self.menu_active:self.rect(8,y,width-16,40,'#403740' if selected else '#383843',9)
-                name=label.strip().lstrip('✓').strip()
+                if i==self.menu_active:self.rect(8,y,width-16,40,'#473136' if selected else '#373742',9)
+                name,_,keys=label.strip().lstrip('✓').strip().partition('      ')
                 indent=22
                 if is_filter:
                     coords=[[(0,0),(5,0),(9,-6),(12,-8),(16,-6),(20,0),(26,0)],[(0,-6),(8,-6),(17,3),(26,3)],[(0,3),(8,3),(17,-6),(26,-6)],[(0,-4),(14,-4),(18,-2),(26,8)],[(0,8),(8,-2),(12,-4),(26,-4)],[(0,-3),(8,-3),(13,8),(18,-3),(26,-3)]]
                     self.d.line([(22+a,y+20+b) for a,b in coords[i]],fill=CORAL if selected else GREY,width=2)
                     indent=62
                 else:
-                    key=name.split('      ')[0]
-                    if key in menu_icons:
-                        self.ico(30,y+20,menu_icons[key],16,CORAL if i==self.menu_active else GREY)
+                    if name in menu_icons:
+                        self.ico(30,y+20,menu_icons[name],16,CORAL if i==self.menu_active else GREY)
                         indent=54
                 self.txt(indent,y+19,name,14,CORAL if selected else WHT,selected,width-indent-34,raw=True)
+                if keys:self.txt(width-20-round(font(12,False,False,False).getlength(keys.strip())),y+20,keys.strip(),12,GREY,raw=True)
                 if selected:self.ico(width-29,y+20,0xe73e,15,CORAL)
             if self.menu_count<len(self.menu_items):
                 unit=42*self.menu_count/len(self.menu_items)
@@ -960,7 +1114,7 @@ class Desk:
     def order_menu(self):
         def change(name):
             self.order=name;self.scroll=0;self.request()
-        self.popup([(('✓   ' if n==self.order else '     ')+n,lambda n=n:change(n)) for n in ('추가 순','곡 제목','아티스트','앨범')],shell.winfo_rootx()+self.w-320,shell.winfo_rooty()+134)
+        self.popup([(('✓   ' if n==self.order else '     ')+n,lambda n=n:change(n)) for n in ('추가 순','곡 제목','아티스트','앨범')],shell.winfo_rootx()+self.x+self.width-256,shell.winfo_rooty()+120)
     def right(self,e):
         if self.output_popup is not None:self.dismiss_outputs();return
         for yy,p,i in self.rowhits:
@@ -1026,7 +1180,7 @@ class Desk:
         elif not songs:self.importer(False)
         else:go.invoke()
     def import_menu(self):
-        self.popup([('음악 파일 선택      Ctrl+O',lambda:self.importer(False)),('폴더 추가      Ctrl+Shift+O',lambda:self.importer(True)),('폴더 자동 수집',self.autowatch)],shell.winfo_rootx()+self.w-295,shell.winfo_rooty()+64)
+        self.popup([('음악 파일 선택      Ctrl+O',lambda:self.importer(False)),('폴더 추가      Ctrl+Shift+O',lambda:self.importer(True)),('폴더 자동 수집',self.autowatch)],shell.winfo_rootx()+self.w-256,shell.winfo_rooty()+62)
     def importer(self,folder):
         if add(folder):self.nav('홈')
     def start(self,p,paths):
@@ -1035,13 +1189,10 @@ class Desk:
             dll.set(7,0);dll.unqueue();songs[:]=paths;persist()
         choose(songs.index(p))
     def credits(self):
-        w=tk.Toplevel(shell);w.title('LUMA · Licenses')
-        view=tk.Text(w,width=92,height=34,wrap='word',bg=SIDE,fg=WHT,padx=18,pady=16)
-        view.pack(expand=True,fill='both')
-        view.insert('end',Path(__file__).with_name('Credits.txt').read_text(encoding='utf-8'))
-        view.config(state='disabled')
+        reader(tr('라이선스'),Path(__file__).with_name('Credits.txt').read_text(encoding='utf-8'),84,26)
     def config(self):
-        app.deiconify();refresh();app.lift();app.focus_force()
+        app.deiconify();app.update_idletasks();dwm(frame_of(app),20,1);dwm(frame_of(app),35,0x161111)
+        refresh();app.lift();app.focus_force()
     def poll(self):
         state=(index,dll.get(1),title['text'],len(songs),len(favorites),db.total_changes,bypass,wet,loadedIR,active,actual_bits,device.get(),status['text'],repeat.get(),remote is not None)
         if state!=self.last:
@@ -1064,34 +1215,50 @@ class Desk:
                 else:n=k
             s=s[:n]+'…'
         self.d.text((x,y),s,font=f,fill=col,anchor='mm' if center else 'lm')
+        return x+f.getlength(s)
     def ico(self,x,y,code,sz=18,col=WHT):
         self.txt(x,y,chr(code),sz,col,center=True,sym=True)
-    @staticmethod
-    @lru_cache(200)
-    def rounded_mask(w,h,r):
-        mask=Image.new('L',(4*w,4*h))
-        ImageDraw.Draw(mask).rounded_rectangle((0,0,4*w-1,4*h-1),r*4,fill=255)
-        return mask.resize((w,h),Image.Resampling.LANCZOS)
     def rect(self,x,y,w,h,c,r=10):
-        if r and 0<w<=480 and 0<h<=90 and all(isinstance(v,int) for v in (x,y,w,h)):
-            self.im.paste(c,(x,y,x+w,y+h),self.rounded_mask(w,h,r))
+        if r and w>0 and h>0 and (w<=480 and h<=90 or min(w,h)>2*r) and all(isinstance(v,int) for v in (x,y,w,h)):
+            if w<=480 and h<=90:self.im.paste(c,(x,y,x+w,y+h),rounded_mask(w,h,r));return
+            # Large cards: plain fill plus smooth corners, so they match the small ones.
+            m=rounded_mask(2*r,2*r,r)
+            self.d.rectangle((x+r,y,x+w-r-1,y+h-1),fill=c);self.d.rectangle((x,y+r,x+w-1,y+h-r-1),fill=c)
+            for a,b,i,j in ((x,y,0,0),(x+w-r,y,r,0),(x,y+h-r,0,r),(x+w-r,y+h-r,r,r)):
+                self.im.paste(c,(a,b,a+r,b+r),m.crop((i,j,i+r,j+r)))
         else:self.d.rounded_rectangle((x,y,x+w-1,y+h-1),r,fill=c)
+    def dot(self,x,y,r,c):
+        self.rect(int(x)-r,int(y)-r,2*r,2*r,c,r)
+    def card(self,x,y,w,h):
+        self.rect(x,y,w,h,CARD,12)
+    def switch(self,x,y,on):
+        self.rect(x,y-12,46,24,CORAL if on else '#484852',12);self.dot(x+(34 if on else 12),y,9,WHT)
+    def heading(self,x,y,name,right,note='',raw=False):
+        """Page title and a short fact beside it. right is where the page buttons begin."""
+        end=int(self.txt(x,y+20,name,28,WHT,True,right-x-16,raw=raw))+18
+        if note and right-end>60:self.txt(end,y+24,note,13,GREY,True,right-end-14)
+    def section(self,x,y,name):
+        self.txt(x,y,name,18,WHT,True)
+    def empty(self,x,y,msg,fn=None):
+        self.txt(x,y+96,msg,15,GREY)
+        if fn:self.pill(x,y+124,132,'음악 추가',fn,True,0xe710)
+    def scrollmark(self,x,top,bottom):
+        if self.scrollmax:self.rect(x+14,top+int(max(0,bottom-top-54)*min(1,self.scroll/self.scrollmax)),3,48,BAR,1)
     def menu_surface(self,x,y,w,h):
         self.im=self.background.crop((x,y,x+w,y+h))
         self.d=ImageDraw.Draw(self.im)
-        self.im.paste('#50505c',(0,0,w,h),self.rounded_mask(w,h,16))
-        self.im.paste('#24242d',(1,1,w-1,h-1),self.rounded_mask(w-2,h-2,15))
+        self.im.paste('#50505c',(0,0,w,h),rounded_mask(w,h,16))
+        self.im.paste(CARD,(1,1,w-1,h-1),rounded_mask(w-2,h-2,15))
     def pic(self,img,x,y,w,h,r=8):
-        a=ImageOps.fit(img,(w,h),method=Image.Resampling.LANCZOS)
-        mask=Image.new('L',(w,h));ImageDraw.Draw(mask).rounded_rectangle((0,0,w-1,h-1),r,fill=255)
-        self.im.paste(a,(x,y),mask)
+        self.im.paste(ImageOps.fit(img,(w,h),method=Image.Resampling.LANCZOS),(x,y),rounded_mask(w,h,r))
     def action(self,x,y,w,h,fn):
         self.areas.append((x,y+self.off,x+w,y+h+self.off,fn))
-    def pill(self,x,y,w,label,fn,light=False,icon=None):
-        self.rect(x,y,w,38,'#fff7f2' if light else '#303038',19)
-        col='#231823' if light else WHT
+    def pill(self,x,y,w,label,fn,light=False,icon=None,more=False,idle=False):
+        self.rect(x,y,w,38,PALE if light else PILL,19)
+        col=DEEP if light else '#77757f' if idle else WHT
         if icon:self.ico(x+22,y+19,0xe710 if icon==0xe838 else icon,14,col)
-        self.txt(x+w//2+(9 if icon else 0),y+18,label,14,col,True,center=True)
+        if more:self.ico(x+w-20,y+20,0xe70d,10,col)
+        self.txt(x+w//2+(9 if icon else -8 if more else 0),y+18,label,14,col,True,center=True)
         self.action(x,y,w,38,fn)
     def render(self):
         self.job=None;self.hot=None;self.c.delete('hover');self.hide_hint()
@@ -1104,27 +1271,27 @@ class Desk:
         self.rect(0,0,side,h,SIDE,0)
         self.im.paste(asset('mark.png').resize((32,32)),(24,27),asset('mark.png').resize((32,32)).getchannel('A'))
         self.txt(66,42,'LUMA',23,WHT,True);self.action(20,20,130,50,self.credits)
-        for section,yy in [('라이브러리',96),('도구',355)]:self.txt(26,yy,section,12,'#93919f',True)
+        for section,yy in [('라이브러리',96),('도구',370)]:self.txt(26,yy,section,12,'#93919f',True)
         for i,(label,code,fn) in enumerate([('홈',0xe80f,None),('아티스트',0xe77b,None),('앨범',0xe93c,None),('모든 곡',0xe8d6,None),('즐겨찾기',0xeb52,None),('최근 재생',0xe81c,None),('사운드',0xe9e9,None),('재생목록',0xe142,None),('설정',0xe713,None)]):
             y=114+i*38+(46 if i>=6 else 0)
             sel=self.page==label
-            if sel:self.rect(13,y,side-26,36,'#3b282a',10)
+            if sel:self.rect(13,y,side-26,36,PICKED,10)
             self.ico(36,y+20,code,17,CORAL if sel else '#b9b6c2')
             self.txt(57,y+19,label,15,CORAL if sel else '#e0dfe6',sel)
             self.action(13,y,side-26,37,fn or (lambda name=label:self.nav(name)))
         if h>=558:
             sel=self.page=='대기열'
-            self.rect(13,505,side-26,39,'#3b282a' if sel else '#24242c',10)
-            self.ico(36,529,0xe142,17,CORAL)
-            self.txt(57,528,'대기열',15,WHT,True)
-            self.txt(side-40,529,str(len(songs)),13,CORAL,True,center=True)
+            self.rect(13,507,side-26,36,PICKED if sel else CARD,10)
+            self.ico(36,527,0xe142,17,CORAL)
+            self.txt(57,526,'대기열',15,CORAL if sel else WHT,True)
+            self.txt(side-40,526,str(len(songs)),13,CORAL,True,center=True)
             self.action(13,505,side-26,39,lambda:self.nav('대기열'))
         if h>=640:
-            self.d.line((22,h-83,side-22,h-83),fill='#33323b')
+            self.d.line((22,h-83,side-22,h-83),fill=LINE)
             self.ico(34,h-45,0xe767,17,CORAL)
             self.txt(53,h-56,'오디오 출력',12,GREY)
             self.txt(53,h-34,source if active else '장치 선택',13,WHT,True,side-81)
-            self.ico(side-23,h-44,0xe70d,11,GREY)
+            self.ico(side-24,h-55,0xe70d,10,GREY)
             self.action(12,h-80,side-24,76,lambda:self.output_list('side'))
         if self.db_version!=db.total_changes:
             self.database=[Path(p) for p, in db.execute('SELECT path FROM tracks ORDER BY rowid DESC')]
@@ -1140,7 +1307,7 @@ class Desk:
         if self.history:
             self.ico(x+343,43,0xe72b,16,WHT);self.action(x+322,24,42,38,self.back)
         if w>=1070:
-            self.d.ellipse((w-442,40,w-436,46),fill='#69dabb' if active else CORAL)
+            self.dot(w-439,43,4,'#69dabb' if active else CORAL)
             self.action(w-449,23,161,40,self.signal);self.txt(w-428,42,('WASAPI   ·   '+('%g'%(dll.get(6)/1000))+' kHz') if active else '출력 연결 확인',13,GREY,True,142)
         if w>=1150:
             self.txt(w-483,42,'EN' if i18n.lang=='ko' else '한국어',13,GREY,True,center=True)
@@ -1167,23 +1334,24 @@ class Desk:
             elif self.page=='대기열':paths=songs[:]
             sortable=self.page in ('검색','모든 곡','즐겨찾기')
             if sortable:paths=self.ordered(paths)
-            self.txt(x,y+21,self.group[0] if self.group else self.page,27,WHT,True,width-324,raw=bool(self.group))
-            self.txt(x,y+54,f'{len(paths):,}곡',13,GREY,True)
+            right=x+width-(0 if not paths else 276 if sortable else 280 if self.page=='대기열' else 143)
+            self.heading(x,y,self.group[0] if self.group else self.page,right,f'{len(paths):,}곡',raw=bool(self.group))
             if paths:
-                if sortable:self.pill(x+width-276,y+6,118,self.order+'  ˅',self.order_menu)
+                if sortable:self.pill(x+width-276,y+1,121,self.order,self.order_menu,more=True)
                 if self.page=='대기열':
-                    self.pill(x+width-280,y+6,120,'목록 저장',save_list)
-                    self.pill(x+width-143,y+6,143,'현재 곡 찾기',self.locate,True)
-                else:self.pill(x+width-143,y+6,143,'전체 재생',lambda:self.start(paths[0],paths),True,0xe768)
-                self.txt(x+70,y+54,'제목 / 아티스트',12,GREY,True)
-                self.txt(x+width//2,y+54,'앨범',12,GREY,True)
-                self.txt(x+width-165,y+54,'포맷',12,GREY,True)
-                self.d.line((x,y+73,x+width,y+73),fill='#35353f')
+                    self.pill(x+width-280,y+1,125,'목록 저장',save_list)
+                    self.pill(x+width-143,y+1,143,'현재 곡 찾기',self.locate,True)
+                else:self.pill(x+width-143,y+1,143,'전체 재생',lambda:self.start(paths[0],paths),True,0xe768)
+                self.txt(x+69,y+56,'제목 / 아티스트',12,GREY,True)
+                self.txt(x+width//2,y+56,'앨범',12,GREY,True)
+                self.txt(x+width-165,y+56,'포맷',12,GREY,True)
+                self.d.line((x,y+74,x+width,y+74),fill=LINE)
             self.rows(paths,x,y+82,width,h)
         if self.notice:
             tw=min(width-20,round(font(14,True,True,False).getlength(self.notice))+54)
-            self.rect((w-tw)//2,h-61,tw,42,'#f8e8db',20)
-            self.txt(w//2,h-41,self.notice,14,INK,True,tw-24,True)
+            mid=x+width//2
+            self.rect(mid-tw//2,h-58,tw,38,PALE,19)
+            self.txt(mid,h-40,self.notice,14,DEEP,True,tw-24,True)
         self.background=self.im
         self.mainpic=ImageTk.PhotoImage(self.im);self.c.delete('base')
         self.c.create_image(0,0,image=self.mainpic,anchor='nw',tags='base')
@@ -1200,27 +1368,36 @@ class Desk:
             if name in self.hidden:self.hidden.remove(name)
             else:self.hidden.add(name)
         elif 0<=j<len(self.widgets):self.widgets[i],self.widgets[j]=self.widgets[j],name
-        self.request()
+        save_settings();self.request()
+    @staticmethod
+    @lru_cache(24)
+    def shortcut_art(i,w,clear):
+        """Card picture that fades into its own background behind the label."""
+        a=ImageOps.fit(asset(f'{i}.png').convert('RGB'),(w,92),method=Image.Resampling.LANCZOS)
+        fade=Image.new('L',(w,1));fade.putdata([round(255*max(0,min(1,(clear+56-j)/56))) for j in range(w)])
+        a.paste(asset(f'{i}.png').convert('RGB').getpixel((2,2)),(0,0),fade.resize((w,92)))
+        return a
     def page_activity(self,d):
         self.tile_start=max(0,self.tile_start+d);self.request()
     def activity(self,mode):
-        self.activity_mode=mode;self.tile_start=0;self.request()
+        self.activity_mode=mode;self.tile_start=0;save_settings();self.request()
     def home(self,x,y,w,h):
         import math
-        self.txt(x,y+20,'홈',30,WHT,True)
+        self.heading(x,y,'홈',x+w-132)
         self.pill(x+w-132,y+1,132,'편집 완료' if self.editing else '위젯 편집',self.home_edit,self.editing,0xe70f)
         if self.editing:
             for i,name in enumerate(self.widgets):
-                top=y+67+i*66
-                self.rect(x,top,w,55,'#212128',11)
-                self.txt(x+22,top+26,name,16,GREY if name in self.hidden else WHT,True)
+                top=y+70+i*60
+                self.card(x,top,w,52)
+                self.txt(x+19,top+25,name,15,GREY if name in self.hidden else WHT,True)
                 for n,delta in enumerate([-1,1]):
-                    xx=x+w-204+44*n
+                    xx=x+w-156+44*n
                     if 0<=i+delta<len(self.widgets):
-                        self.ico(xx,top+27,0xe74a if delta<0 else 0xe74b,15)
-                        self.action(xx-20,top+4,40,46,lambda name=name,d=delta:self.arrange(name,d))
-                self.pill(x+w-104,top+8,90,'숨김' if name in self.hidden else '표시',lambda name=name:self.arrange(name,0),name not in self.hidden)
-            self.txt(x,y+354,'화살표로 순서를 바꾸세요. 편집한 구성은 앱을 종료할 때 저장됩니다.',13,GREY)
+                        self.ico(xx,top+26,0xe74a if delta<0 else 0xe74b,15)
+                        self.action(xx-20,top+3,40,46,lambda name=name,d=delta:self.arrange(name,d))
+                self.switch(x+w-65,top+26,name not in self.hidden)
+                self.action(x+w-82,top,82,52,lambda name=name:self.arrange(name,0))
+            self.txt(x,y+70+len(self.widgets)*60+16,'화살표로 순서를 바꾸고 스위치로 표시 여부를 정하세요. 바로 저장됩니다.',13,GREY)
             return
         if not self.collections or self.collections[0]!=self.db_version:
             groups={};artists={}
@@ -1233,7 +1410,7 @@ class Desk:
         recent=self.recent()
         visible=[n for n in self.widgets if n not in self.hidden]
         if not visible:
-            self.txt(x,y+111,'위젯 편집에서 홈에 표시할 항목을 선택하세요.',16,GREY);return
+            self.empty(x,y,'위젯 편집에서 홈에 표시할 항목을 선택하세요.');return
         # Render one clipped scroll region, keeping the top navigation fixed.
         cols=max(4,min(8,(w+20)//166));gap=18
         n=min(212,(w-(cols-1)*gap)//cols)
@@ -1246,14 +1423,14 @@ class Desk:
             if name=='내 라이브러리':
                 for i,(lbl,amount,pg,code) in enumerate([('아티스트',len(artists),'아티스트',0xe77b),('앨범',len(groups),'앨범',0xe93c),('곡',len(self.database),'모든 곡',0xe8d6),('즐겨찾기',len(favorites),'즐겨찾기',0xeb52)]):
                     xx=i*w//4
-                    if i:self.d.line((xx,top+12,xx,top+60),fill='#33333d')
+                    if i:self.d.line((xx,top+12,xx,top+60),fill=LINE)
                     self.ico(xx+32,top+35,code,24,CORAL)
                     self.txt(xx+62,top+20,f'{amount:,}',23,WHT,True,w//4-66)
                     self.txt(xx+63,top+49,lbl,13,GREY)
                     self.action(xx,top,w//4,70,lambda pg=pg:self.nav(pg))
-                self.d.line((0,top+79,w,top+79),fill='#30303a')
+                self.d.line((0,top+79,w,top+79),fill=LINE)
             elif name=='최근 활동':
-                self.txt(0,top+20,name,22,WHT,True)
+                self.txt(0,top+20,name,21,WHT,True)
                 for i,label in enumerate(['재생한 음악','새로 추가']):
                     xx=185+i*108;on=self.activity_mode==i
                     self.txt(xx,top+20,label,14,CORAL if on else GREY,True)
@@ -1286,13 +1463,7 @@ class Desk:
                             fn=lambda name=label,ps=ps:self.nav('앨범',(name,list(reversed(ps))))
                         else:
                             p=item;label=tags(p)[0] or p.stem;fn=lambda p=p:self.play_one(p)
-                        self.pic(thumb(p,n),xx,ty,n,n,7)
-                        self.d.ellipse((xx+n-43,ty+n-43,xx+n-9,ty+n-9),fill='#16161c')
-                        self.ico(xx+n-26,ty+n-26,0xe769 if index>=0 and p==songs[index] and dll.get(1) else 0xe768,14)
-                        self.txt(xx,ty+n+19,label,15,WHT,True,n,raw=True)
-                        self.txt(xx,ty+n+41,tags(p)[1] or (f'{len(ps)}곡' if added else p.parent.name),13,GREY,False,n,raw=bool(tags(p)[1]))
-                        self.action(xx,ty,n,n+53,fn)
-                        if added:self.action(xx+n-48,ty+n-48,48,48,lambda ps=ps:self.start(ps[-1],list(reversed(ps))))
+                        self.tile(xx,ty,n,p,label,tags(p)[1] or (f'{len(ps)}곡' if added else p.parent.name),bool(tags(p)[1]),fn,(lambda ps=ps:self.start(ps[-1],list(reversed(ps)))) if added else None,index>=0 and p==songs[index])
             elif name=='자주 듣는 곡':
                 self.txt(0,top+20,name,21,WHT,True)
                 best=list(db.execute('SELECT path,plays FROM tracks WHERE plays>0 ORDER BY plays DESC,last DESC LIMIT 6'))
@@ -1308,7 +1479,7 @@ class Desk:
                 self.txt(0,top+20,name,21,WHT,True);cw=(w-32)//3
                 for i,(lbl,fn) in enumerate([('음악 추가',self.import_menu),('재생목록',lambda:self.nav('재생목록')),('사운드 스튜디오',lambda:self.nav('사운드'))]):
                     xx=i*(cw+16);yy=top+49
-                    self.pic(asset(str(i)+'.png'),xx,yy,cw,92,11)
+                    self.pic(self.shortcut_art(i,cw,round(font(16,True,True,False).getlength(tr(lbl)))+26),xx,yy,cw,92,12)
                     self.txt(xx+17,yy+26,lbl,16,WHT,True);self.ico(xx+24,yy+66,0xe72a,15)
                     self.action(xx,yy,cw,92,fn)
             top+=heights[name]
@@ -1317,15 +1488,22 @@ class Desk:
             t=max(start,start+t-self.scroll);b=min(h,start+b-self.scroll)
             if b>t:areas.append((x+l,t,x+r,b,fn))
         self.im,self.d,self.areas=old,draw,areas
-        if self.scrollmax:
-            self.rect(x+w+14,start+int((avail-50)*self.scroll/self.scrollmax),3,48,'#52525e',1)
+        self.scrollmark(x+w,start,h)
+    def tile(self,x,y,n,p,label,note,raw,fn,play=None,current=False):
+        self.pic(thumb(p,n),x,y,n,n,8)
+        self.dot(x+n-26,y+n-26,17,'#16161c')
+        self.ico(x+n-26,y+n-26,0xe769 if current and dll.get(1) else 0xe768,14)
+        self.txt(x,y+n+19,label,15,WHT,True,n,raw=True)
+        self.txt(x,y+n+41,note,13,GREY,False,n,raw=raw)
+        self.action(x,y,n,n+53,fn)
+        if play:self.action(x+n-48,y+n-48,48,48,play)
     def artists(self,x,y,w,h):
         groups={}
         for p in self.database:
             artist=tags(p)[1]
             if artist:groups.setdefault(artist,[]).append(p)
-        self.txt(x,y+23,'아티스트',28,WHT,True)
-        if not groups:self.txt(x,y+90,'아티스트 태그가 있는 곡을 추가하면 여기에 표시됩니다.',15,GREY)
+        self.heading(x,y,'아티스트',x+w)
+        if not groups:self.empty(x,y,'아티스트 태그가 있는 곡을 추가하면 여기에 표시됩니다.',lambda:self.importer(False))
         cols=max(3,w//196);height=90
         self.scrollmax=max(0,((len(groups)+cols-1)//cols)*height-(h-y-76))
         self.scroll=min(self.scroll,self.scrollmax)
@@ -1336,7 +1514,7 @@ class Desk:
             self.txt(xx+69,yy+16,name,15,WHT,True,w//cols-80,raw=True)
             self.txt(xx+69,yy+40,f'{len(ps)}곡',13,GREY)
             self.action(xx,yy,w//cols,60,lambda n=name,ps=ps:self.nav('아티스트',(n,ps)))
-
+        self.scrollmark(x+w,y+70,h)
     def autowatch(self):
         before=set(watchdirs);watch()
         if set(watchdirs)!=before:
@@ -1348,8 +1526,8 @@ class Desk:
         self.scroll=max(0,index-1)*64;self.request()
     def rows(self,paths,x,y,w,h):
         if not paths:
-            self.txt(x,y+35,'검색 결과가 없습니다. 다른 검색어를 입력해 보세요.' if self.page=='검색' else '표시할 곡이 없습니다.',16,GREY)
-            if self.page!='검색':self.pill(x,y+72,132,'음악 추가',lambda:self.importer(False),True,0xe710)
+            if self.page=='검색':self.empty(x,y-82,'검색 결과가 없습니다. 다른 검색어를 입력해 보세요.')
+            else:self.empty(x,y-82,'표시할 곡이 없습니다.',lambda:self.importer(False))
             return
         self.scrollmax=max(0,(len(paths)-max(1,(h-y)//64))*64)
         self.scroll=min(self.scroll,self.scrollmax)
@@ -1371,42 +1549,48 @@ class Desk:
             self.action(x,yy,w-94,58,lambda p=p,i=i:choose(i) if self.page=='대기열' else self.start(p,paths) if not songs and self.page!='검색' else self.play_one(p))
             self.action(x+w-94,yy,44,58,lambda p=p:self.like(p))
             self.action(x+w-50,yy,50,58,lambda p=p,i=i:self.track_menu(p,i))
-        if self.scrollmax:
-            self.rect(x+w+13,y+int((h-y-45)*self.scroll/self.scrollmax),3,40,'#494752',1)
+        self.scrollmark(x+w,y,h)
     def like(self,p):
         favorites.symmetric_difference_update({p})
         db.execute('UPDATE tracks SET fav=? WHERE path=?',(int(p in favorites),str(p)));db.commit();refresh()
     def settings(self,x,y,w,h):
-        self.rect(x+138,y+4,183,36,'#25252f',18)
-        for j,(code,label) in enumerate((('ko','한국어'),('en','English'))):
-            xx=x+140+90*j
-            if i18n.lang==code:self.rect(xx,y+6,89,32,'#514048',16)
-            self.txt(xx+44,y+21,label,14,WHT if i18n.lang==code else GREY,True,center=True)
-            self.action(xx,y+4,90,36,lambda c=code:select_language(c))
-        self.txt(x,y+22,'설정',28,WHT,True)
-        self.pill(x+w-150,y+4,150,'고급 오디오',lambda:self.nav('고급 오디오'),False,0xe9e9)
-        self.txt(x,y+72,'오디오 출력',16,WHT,True)
-        self.rect(x,y+95,w,61,'#24242e',13)
-        self.ico(x+28,y+126,0xe767,19,CORAL)
-        self.txt(x+57,y+125,device.get(),15,WHT,True,w-120)
-        self.ico(x+w-30,y+126,0xe70d,16)
-        self.action(x,y+95,w,61,self.devices)
-        for i,(name,v) in enumerate([('WASAPI 독점 모드',exclusive),('원본 샘플레이트 사용',auto),('멀티채널 출력',multi)]):
-            yy=y+188+i*49
+        self.heading(x,y,'설정',x+w-150)
+        self.pill(x+w-150,y+1,150,'고급 오디오',lambda:self.nav('고급 오디오'),False,0xe9e9)
+        roomy=h>y+475
+        if roomy:self.section(x,y+70,'오디오 출력')
+        top=y+(92 if roomy else 56);step=46 if roomy else 42
+        self.card(x,top,w,52)
+        self.ico(x+28,top+27,0xe767,19,CORAL)
+        self.txt(x+57,top+25,device.get(),15,WHT,True,w-120)
+        self.ico(x+w-24,top+27,0xe70d,14,GREY)
+        self.action(x,top,w,52,self.devices)
+        top+=56
+        for i,(name,v) in enumerate([('WASAPI 독점 모드',exclusive),('원본 샘플레이트 사용',auto),('멀티채널 출력',multi),('언어',None)]):
+            yy=top+step//2+i*step
             self.txt(x+6,yy,name,15,WHT,True)
-            self.rect(x+w-56,yy-12,46,25,CORAL if v.get() else '#414148',13)
-            a=x+w-(23 if v.get() else 44)
-            self.d.ellipse((a-9,yy-9,a+9,yy+9),fill=WHT)
-            self.action(x,yy-23,w,46,lambda v=v:v.set(not v.get()))
-            self.d.line((x,yy+24,x+w,yy+24),fill='#2d2d37')
-        self.pill(x,y+331,128,'장치 검색',scan)
-        self.pill(x+142,y+331,128,'지원 형식',showformats)
-        self.pill(x+w-134,y+331,134,'변경 적용',apply,True)
-        self.txt(x,y+398,status['text'],13,GREY,False,w)
-        if h>y+475:
-            self.pill(x,y+427,135,'미니 플레이어',mini)
-            self.pill(x+146,y+427,135,'라이브러리 백업',backup)
-            self.pill(x+292,y+427,135,'라이선스',self.credits)
+            if v is not None:
+                self.switch(x+w-52,yy,v.get())
+                self.action(x,yy-step//2,w,step,lambda v=v:v.set(not v.get()))
+                self.d.line((x,yy+step//2,x+w,yy+step//2),fill=LINE)
+                continue
+            self.rect(x+w-186,yy-17,180,34,PILL,17)
+            for j,(code,label) in enumerate((('ko','한국어'),('en','English'))):
+                xx=x+w-184+88*j;on=i18n.lang==code
+                if on:self.rect(xx,yy-15,88,30,'#473136',15)
+                self.txt(xx+44,yy-1,label,14,CORAL if on else GREY,True,center=True)
+                self.action(xx,yy-step//2,88,step,lambda c=code:select_language(c))
+        top+=4*step+(14 if roomy else 8);pending=self.pending()
+        self.pill(x,top,128,'장치 검색',scan)
+        self.pill(x+140,top,128,'지원 형식',showformats)
+        self.pill(x+w-134,top,134,'변경 적용',apply,pending)
+        self.txt(x,top+58,'바꾼 설정이 아직 적용되지 않았습니다. 변경 적용을 누르세요.' if pending else status['text'],13,CORAL if pending else GREY,False,w)
+        top+=80 if roomy else 74
+        self.pill(x,top,135,'미니 플레이어',mini)
+        self.pill(x+147,top,135,'라이브러리 백업',backup)
+        self.pill(x+294,top,135,'라이선스',self.credits)
+    def pending(self):
+        now=(output_ids[device.current()] if 0<=device.current()<len(output_ids) else None,exclusive.get(),auto.get(),multi.get())
+        return active and not actual_bits and now!=(current_id,actual_ex,*used)
     def dismiss_outputs(self,*args):
         if self.output_popup is not None:
             self.output_popup.destroy();self.output_popup=None
@@ -1419,7 +1603,7 @@ class Desk:
         if not scan():
             self.notify('출력 장치 목록을 읽을 수 없습니다');return
         self.output_where=where
-        self.output_popup=tk.Canvas(shell,bg='#282832',highlightthickness=0,bd=0,takefocus=True)
+        self.output_popup=tk.Canvas(shell,bg=INK,highlightthickness=0,bd=0,takefocus=True)
         w=self.output_popup
         self.output_cursor=output_ids.index(current_id) if current_id in output_ids else 0
         self.output_scroll=0
@@ -1451,11 +1635,11 @@ class Desk:
         popup.place(x=x,y=y,width=width,height=height)
         saved=self.im,self.d
         self.menu_surface(x,y,width,height)
-        self.txt(19,26,'오디오 출력',17,WHT,True)
+        self.txt(20,26,'오디오 출력',17,WHT,True)
         self.txt(148,26,str(len(names)),13,GREY,True)
         self.ico(width-71,27,0xe72c,15,GREY)
         self.ico(width-27,27,0xe8bb,13,GREY)
-        self.d.line((14,52,width-14,52),fill='#393942')
+        self.d.line((14,52,width-14,52),fill=EDGE)
         for rowno in range(rows):
             i=rowno+self.output_scroll
             yy=56+rowno*54
@@ -1479,7 +1663,7 @@ class Desk:
             if i==self.output_cursor and not checked:self.ico(width-31,yy+26,0xe72a,14,WHT)
         if len(names)>rows:
             self.rect(width-6,56+int(54*rows*self.output_scroll/len(names)),2,int(54*rows*rows/len(names)),'#9898a5',1)
-        self.d.line((15,height-52,width-15,height-52),fill='#41414b')
+        self.d.line((15,height-52,width-15,height-52),fill=EDGE)
         self.ico(28,height-26,0xe713,16,GREY)
         self.txt(51,height-27,'출력 상세 설정',14,WHT,True)
         self.ico(width-28,height-26,0xe76c,13,GREY)
@@ -1509,7 +1693,7 @@ class Desk:
         if active and current_id==output_ids[i]:return
         if actual_bits or direct.get():
             self.notify('안전한 출력 전환을 위해 먼저 Direct를 해제하세요');return
-        if volumeSlider['state']=='disabled' and not messagebox.askyesno(tr('고정 볼륨'),tr('새 장치에 100% 볼륨으로 출력됩니다. 앰프를 낮췄나요?'),parent=shell):return
+        if volumeSlider['state']=='disabled' and not confirm('고정 볼륨','새 장치에 100% 볼륨으로 출력됩니다. 앰프를 낮췄나요?',True):return
         self.notify(switch_endpoint(i))
 
     def devices(self):
@@ -1523,9 +1707,9 @@ class Desk:
         for p in self.database:
             name=tags(p)[2] or p.parent.name
             groups.setdefault((name,p.parent),[]).append(p)
-        self.txt(x,y+25,'앨범',29,WHT,True)
+        self.heading(x,y,'앨범',x+w)
+        if not groups:self.empty(x,y,'음악을 추가하면 앨범이 여기에 나타납니다.',lambda:self.importer(True))
         y+=64
-        if not groups:self.txt(x,y+38,'음악을 추가하면 앨범이 여기에 나타납니다.',15,GREY)
         cols=max(3,w//190);n=(w-18*(cols-1))//cols
         step=n+73;self.scrollmax=max(0,((len(groups)+cols-1)//cols-1)*step)
         row=min(self.scrollmax,self.scroll)//step
@@ -1533,20 +1717,20 @@ class Desk:
             xx=x+(i%cols)*(n+18);yy=y+(i//cols-row)*step
             if yy<y:continue
             if yy>=h:break
-            self.pic(thumb(ps[0],n),xx,yy,n,n,12)
-            self.txt(xx,yy+n+20,name,15,WHT,True,n,raw=True);self.txt(xx,yy+n+42,tags(ps[0])[1] or f'{len(ps)}곡',13,GREY,False,n,raw=bool(tags(ps[0])[1]))
-            self.action(xx,yy,n,n+50,lambda name=name,ps=ps:self.nav('앨범',(name,list(reversed(ps)))))
+            self.tile(xx,yy,n,ps[0],name,tags(ps[0])[1] or f'{len(ps)}곡',bool(tags(ps[0])[1]),lambda name=name,ps=ps:self.nav('앨범',(name,list(reversed(ps)))),lambda ps=ps:self.start(ps[-1],list(reversed(ps))),0<=index<len(songs) and songs[index] in ps)
+        self.scrollmark(x+w,y,h)
     def playlists(self,x,y,w,h):
-        self.txt(x,y+26,'재생목록',28,WHT,True)
-        self.pill(x+w-177,y+5,177,'현재 대기열 저장',save_list,True)
+        self.heading(x,y,'재생목록',x+w-177)
+        self.pill(x+w-177,y+1,177,'현재 대기열 저장',save_list,True)
         names=[n for n, in db.execute("SELECT name FROM lists WHERE name!='@queue' ORDER BY name")]
         self.scrollmax=max(0,(len(names)+1-max(1,(h-y-70)//60))*60)
         for i,name in enumerate(['대기열']+names):
             yy=y+70+i*60-self.scroll
             if yy<y+60 or yy>=h:continue
-            self.rect(x,yy,w,52,'#202027')
+            self.card(x,yy,w,52)
             self.txt(x+19,yy+25,name,15,WHT,True,w-68,raw=i>0);self.ico(x+w-24,yy+26,0xe76c,14,GREY)
             self.action(x,yy,w,52,lambda n=name,i=i:self.openlist(n,i))
+        self.scrollmark(x+w,y+70,h)
     def openlist(self,n,i):
         if i:
             result=db.execute('SELECT items FROM lists WHERE name=?',(n,)).fetchone()
@@ -1555,25 +1739,20 @@ class Desk:
     kinds=['Peak','Low shelf','High shelf','Low pass','High pass','Notch']
     def picker_menu(self,options,fn,selected=None,label=''):
         self.popup([(('✓   ' if selected==i else '')+str(n),lambda i=i:fn(i)) for i,n in enumerate(options)],*shell.winfo_pointerxy(),label)
-    def number(self,label,current,lo,hi,fn):
-        win=tk.Toplevel(shell);win.title(tr(label));win.transient(shell);win.configure(bg=SIDE)
-        win.geometry(f'330x168+{shell.winfo_rootx()+self.w//2-165}+{shell.winfo_rooty()+self.h//2-84}')
-        text(win,f'{tr(label)}    ·    {lo:g} ~ {hi:g}',11,GREY)
-        ent=tk.Entry(win,font=('Segoe UI',16),bg=INK,fg=WHT,bd=0,insertbackground=CORAL)
-        ent.pack(fill='x',padx=15,pady=10,ipady=5);ent.insert(0,f'{current:g}');ent.select_range(0,'end')
-        def submit(*args):
-            try:
-                v=float(ent.get())
-                if not lo<=v<=hi:raise ValueError()
-            except ValueError:ent.config(bg='#622f38');return
-            fn(v);win.destroy();self.request()
-        win.bind('<Return>',submit);win.bind('<Escape>',lambda e:win.destroy())
-        r=row(win);button(r,'적용',submit,True);button(r,'취소',win.destroy)
-        win.grab_set();ent.focus_set()
-    def field(self,x,y,w,label,value,fn):
-        self.rect(x,y,w,61,'#25252f',10)
-        self.txt(x+12,y+15,label,12,GREY,True,w-20)
-        self.txt(x+12,y+39,str(value),15,WHT,True,w-18)
+    def number(self,label,current,lo,hi,fn,note=''):
+        def parse(value):
+            v=float(value)
+            if not lo<=v<=hi:raise ValueError
+            return v
+        def use(v):
+            fn(v);self.request()
+        prompt(tr(label),(note+'   ·   ' if note else '')+f'{lo:g} ~ {hi:g}',f'{current:g}',parse,use)
+    def field(self,x,y,w,label,value,fn,more=False,on=None):
+        self.card(x,y,w,61)
+        if on is not None:self.switch(x+w-62,y+31,on)
+        if more:self.ico(x+w-17,y+40,0xe70d,10,GREY)
+        self.txt(x+13,y+17,label,12,GREY,True,w-(82 if on is not None else 22))
+        self.txt(x+13,y+40,str(value),15,WHT,True,w-(82 if on is not None else 38 if more else 20))
         self.action(x,y,w,61,fn)
     def eq_state(self):
         return ([list(b) for b in bands],sliders[0].get())
@@ -1596,7 +1775,7 @@ class Desk:
         old=self.eq_state()
         self.apply_eq_state(self.undo_state);self.undo_state=old
     def clear_eq(self):
-        if messagebox.askyesno(tr('EQ 초기화'),tr('모든 밴드를 평탄하게 바꿀까요? 프리앰프는 유지합니다.'),parent=shell):
+        if confirm('EQ 초기화','모든 밴드를 평탄하게 바꿀까요? 프리앰프는 유지합니다.'):
             self.undo_state=self.eq_state()
             for j,b in enumerate(bands):
                 b[1]=0;b[2]=1;b[3]=-1;b[4]=0;dll.bandConfig(j,*b)
@@ -1627,18 +1806,18 @@ class Desk:
         self.curve_ch=min(channels-1,self.curve_ch)
         i=self.band_id;hz,gain,q,ch,k=bands[i]
         gh=min(330,max(125,h-y-240));maxhz=min(20000,rate*.49)
-        self.rect(x,y,w,gh,'#1d1d27',14)
+        self.card(x,y,w,gh)
         left=x+44;top=y+20;gw=w-71;span=gh-50
         self.graph=(left,top,gw,span,maxhz)
         def xx(hz):return left+round(gw*math.log(max(20,min(maxhz,hz))/20)/math.log(maxhz/20))
         def yy(v):return top+round((12-max(-12,min(12,v)))*span/24)
         for dbv in [-12,-6,0,6,12]:
             py=yy(dbv);self.txt(x+20,py,str(dbv),11,GREY,center=True)
-            self.d.line((left,py,left+gw,py),fill='#535163' if not dbv else '#34343f')
+            self.d.line((left,py,left+gw,py),fill='#5a5966' if not dbv else '#373742')
         for hzmark in (20,50,100,200,500,1000,2000,5000,10000,20000):
             if hzmark>maxhz:break
             px=xx(hzmark)
-            self.d.line((px,top,px,top+span),fill='#363642')
+            self.d.line((px,top,px,top+span),fill='#373742')
             self.txt(px,top+span+15,str(hzmark) if hzmark<1000 else str(hzmark//1000)+'k',11,GREY,center=True)
         response=(ct.c_double*(gw+1))()
         dll.eqCurve(self.curve_ch,gw+1,response)
@@ -1651,7 +1830,7 @@ class Desk:
             f,g,_,c,kind=bands[j]
             if j!=i and ((g==0 and kind<3 and j>=5) or c not in (-1,self.curve_ch)):continue
             px,py=xx(f),yy(g if kind<3 else 0);a=11 if j==i else 8
-            self.d.ellipse((px-a,py-a,px+a,py+a),fill=CORAL if i==j else '#514553',outline=WHT if i==j else '#ac8784')
+            self.dot(px,py,a+1,WHT if i==j else '#ac8784');self.dot(px,py,a,CORAL if i==j else '#514553')
             self.txt(px,py,str(j+1),11 if j==i else 10,WHT,True,center=True)
             self.points.append((px,py,j))
         self.action(left-12,top-12,gw+24,span+24,'graph')
@@ -1662,42 +1841,42 @@ class Desk:
         self.ico(x+w-54,y+13,0xe70d,11,GREY)
         self.action(x+w-177,y,177,28,lambda:self.picker_menu(range(1,channels+1),lambda n:setattr(self,'curve_ch',n),self.curve_ch,'채널 설정'))
         y+=36
-        fields=[('밴드',f'{i+1} / 32',lambda:self.picker_menu([f'{n+1:02}    {b[0]:g} Hz    {b[1]:+g} dB' for n,b in enumerate(bands)],self.focus_band,i,'밴드')),
-                ('필터',self.kinds[k],lambda:self.picker_menu(self.kinds,lambda n:self.eq_change(kind=n),k,'필터')),
+        fields=[('밴드',f'{i+1} / 32',lambda:self.picker_menu([f'{n+1:02}    {b[0]:g} Hz    {b[1]:+g} dB' for n,b in enumerate(bands)],self.focus_band,i,'밴드'),True),
+                ('필터',self.kinds[k],lambda:self.picker_menu(self.kinds,lambda n:self.eq_change(kind=n),k,'필터'),True),
                 ('주파수',f'{hz:g} Hz',lambda:self.number('주파수 Hz',hz,1,rate/2-1,lambda v:self.eq_change(hz=v))),
                 ('게인',f'{gain:+g} dB' if k<3 else '—',lambda:self.number('게인 dB',gain,-12,12,lambda v:self.eq_change(db=v)) if k<3 else self.notify('이 필터는 게인을 사용하지 않습니다')),
                 ('Q',f'{q:g}',lambda:self.number('Q',q,.05,100,lambda v:self.eq_change(q=v))),
-                ('적용 채널','전체' if ch<0 else str(ch+1),lambda:self.picker_menu(['전체']+list(range(1,channels+1)),lambda n:(self.eq_change(ch=n-1),self.focus_band(i)),ch+1,'적용 채널'))]
+                ('적용 채널','전체' if ch<0 else str(ch+1),lambda:self.picker_menu(['전체']+list(range(1,channels+1)),lambda n:(self.eq_change(ch=n-1),self.focus_band(i)),ch+1,'적용 채널'),True)]
         for j,item in enumerate(fields):self.field(x+j*((w+8)//6),y,(w+8)//6-8,*item)
         y+=75
         self.field(x,y,145,'프리앰프',f'{sliders[0].get():+g} dB',lambda:self.number('프리앰프 dB',sliders[0].get(),-12,0,lambda v:(setattr(self,'undo_state',self.eq_state()),self.preamp(v))))
         self.pill(x+163,y+11,110,'밴드 초기화',lambda:self.eq_change(db=0,kind=0,q=1,ch=-1))
-        self.pill(x+281,y+11,94,'되돌리기',self.undo_eq)
+        self.pill(x+281,y+11,94,'되돌리기',self.undo_eq,idle=self.undo_state is None)
         self.pill(x+w-232,y+11,110,'EQ 열기',loadeq)
         self.pill(x+w-110,y+11,110,'EQ 저장',saveeq,True)
         if y+87<h:self.txt(x,y+83,'점을 끌어 주파수와 게인을 조절하세요. 휠로 Q를 바꾸고 각 항목을 눌러 값을 입력할 수 있습니다.',13,GREY,False,w)
     def preamp(self,v):
         sliders[0].set(v);dll.set(0,sliders[0].get())
     def sound(self,x,y,w,h):
-        self.txt(x,y+18,'사운드 스튜디오',25,WHT,True)
-        self.txt(x+224,y+20,'Direct · DSP 미적용' if actual_bits else f'{rate/1000:g} kHz  ·  {channels} ch',13,GREY,True,w-620 if w>=810 else w-500)
+        right=x+w-(144 if self.module!='파라메트릭 EQ' else 390 if w>=810 else 270)
+        self.heading(x,y,'사운드 스튜디오',right,'Direct · DSP 미적용' if actual_bits else f'{rate/1000:g} kHz  ·  {channels} ch')
         if self.module=='파라메트릭 EQ':
-            self.pill(x+w-270,y,113,'A / B   ·   '+self.eq_slot,self.compare_eq)
-            if w>=810:self.pill(x+w-390,y,108,'전체 초기화',self.clear_eq)
-        self.pill(x+w-144,y,144,'보정 우회 중' if bypass else '보정 켜짐',ab,not bypass)
+            self.pill(x+w-270,y+1,113,'A / B   ·   '+self.eq_slot,self.compare_eq)
+            if w>=810:self.pill(x+w-390,y+1,108,'전체 초기화',self.clear_eq)
+        self.pill(x+w-144,y+1,144,'보정 우회 중' if bypass else '보정 켜짐',ab,not bypass)
         tabs=['파라메트릭 EQ','컨볼루션','채널 설정','신호 경로','원격 제어']
         for i,tab in enumerate(tabs):
             a=x+i*(w//5);sel=tab==self.module
             self.txt(a+(w//5)//2,y+69,tab,15,CORAL if sel else GREY,True,center=True)
-            self.rect(a,y+90,w//5,2,CORAL if sel else '#32323d',1)
+            self.rect(a,y+90,w//5,2,CORAL if sel else LINE,1)
             self.action(a,y+47,w//5,45,lambda name=tab:self.switch_view(name))
         y+=107
         if self.module==tabs[0]:self.draw_eq(x,y,w,h)
         elif self.module==tabs[1]:
-            self.rect(x,y,w,163,'#21212a',15)
-            self.pic(asset('1.png'),x+19,y+20,124,123,10)
+            self.card(x,y,w,163)
+            self.pic(asset('1.png'),x+19,y+20,124,123,8)
             self.txt(x+166,y+40,'필터 비활성' if not loadedIR or not wet or bypass or actual_bits else '필터 적용 중',13,CORAL,True)
-            self.txt(x+166,y+75,Path(loadedIR).name if loadedIR else '임펄스 응답 불러오기',22,WHT,True,w-188)
+            self.txt(x+166,y+75,Path(loadedIR).name if loadedIR else '임펄스 응답 불러오기',18,WHT,True,w-188)
             self.txt(x+166,y+114,ir['text'] if loadedIR else 'WAV · ZIP · CFG',14,GREY,False,w-185)
             self.pill(x,y+188,145,'필터 변경' if loadedIR else '필터 선택',loadir,True,0xe710)
             if loadedIR:
@@ -1707,18 +1886,14 @@ class Desk:
         elif self.module==tabs[2]:
             self.route_panel(x,y,w,h)
         elif self.module==tabs[3]:
-            for j,(name,v) in enumerate(self.signal_chain()):
-                yy=y+j*45
-                if j<5:self.d.line((x+17,yy+21,x+17,yy+66),fill='#484856',width=2)
-                self.d.ellipse((x+11,yy+15,x+23,yy+27),fill=self.signal_color())
-                self.txt(x+44,yy+21,name,14,GREY,True);self.txt(x+190,yy+21,v,15,WHT,True,w-195,raw=True)
-            self.pill(x,y+275,149,'출력 설정',lambda:self.nav('설정'))
+            self.signal_nodes(self.signal_chain(),x+18,y+20,45,w)
+            self.pill(x,y+277,149,'출력 설정',lambda:self.nav('설정'))
         else:
-            self.txt(x,y+34,'Tailscale 리모컨',22,WHT,True)
-            self.txt(x,y+86,'같은 Tailscale 네트워크에서 휴대폰 브라우저로 연결하세요.',15,GREY)
-            self.rect(x,y+120,w,75,'#24242d',14)
-            self.txt(x+20,y+156,net['text'] if remote else '원격 제어 꺼짐',18,WHT,True,w-40)
-            self.pill(x,y+219,152,'연결 정보 복사' if remote else '원격 켜기',lambda:self.copy_path(net['text']) if remote else network(),True)
+            self.section(x,y+15,'Tailscale 리모컨')
+            self.txt(x,y+45,'같은 Tailscale 네트워크에서 휴대폰 브라우저로 연결하세요.',14,GREY)
+            self.card(x,y+72,w,61)
+            self.txt(x+19,y+102,net['text'] if remote else '원격 제어 꺼짐',15,WHT,True,w-40)
+            self.pill(x,y+151,152,'연결 정보 복사' if remote else '원격 켜기',lambda:self.copy_path(net['text']) if remote else network(),True)
     def route_panel(self,x,y,w,h):
         i=min(self.route_id,channels-1)
         if self.routing is None:self.routing=[[j,0,0,0] for j in range(channels)]
@@ -1727,18 +1902,18 @@ class Desk:
             route[j]=v;dll.mapping(i,*route)
         def feed(v):
             cross.set(v);dll.set(11,v/100)
-        self.txt(x,y+15,'스피커 설정',19,WHT,True)
-        self.txt(x,y+48,'채널별 변경은 현재 출력 세션에 바로 적용됩니다.',14,GREY)
+        self.section(x,y+15,'스피커 설정')
+        self.txt(x,y+45,'채널별 변경은 현재 출력 세션에 바로 적용됩니다.',14,GREY)
         for k,(name,value,fn) in enumerate([
-            ('출력 채널',f'OUT {i+1}',lambda:self.picker_menu(range(1,channels+1),lambda n:setattr(self,'route_id',n))),
-            ('입력 채널',f'IN {route[0]+1}',lambda:self.picker_menu(range(1,channels+1),lambda n:update(0,n))),
+            ('출력 채널',f'OUT {i+1}',lambda:self.picker_menu(range(1,channels+1),lambda n:setattr(self,'route_id',n),i,'출력 채널')),
+            ('입력 채널',f'IN {route[0]+1}',lambda:self.picker_menu(range(1,channels+1),lambda n:update(0,n),route[0],'입력 채널')),
             ('게인',f'{route[1]:+g} dB',lambda:self.number('게인 dB',route[1],-30,6,lambda v:update(1,v))),
             ('지연',f'{route[2]:g} ms',lambda:self.number('지연 ms',route[2],0,100,lambda v:update(2,v))),
             ('위상','반전' if route[3] else '정상',lambda:update(3,1-route[3]))]):
-            self.field(x+k*(w//5),y+77,w//5-8,name,value,fn)
-        self.txt(x,y+193,'헤드폰 크로스피드',19,WHT,True)
-        self.txt(x,y+225,'스테레오 출력 전용  ·  700 Hz',14,GREY)
-        self.field(x,y+252,198,'혼합 강도',f'{cross.get():g}%',lambda:self.number('강도 %',cross.get(),0,100,feed))
+            self.field(x+k*((w+8)//5),y+72,(w+8)//5-8,name,value,fn,k<2)
+        self.section(x,y+172,'헤드폰 크로스피드')
+        self.txt(x,y+202,'스테레오 출력 전용  ·  700 Hz',14,GREY)
+        self.field(x,y+229,(w+8)//5-8,'혼합 강도',f'{cross.get():g}%',lambda:self.number('강도 %',cross.get(),0,100,feed))
 
     @staticmethod
     @lru_cache(64)
@@ -1769,6 +1944,14 @@ class Desk:
         endpoint=tr('Windows 기본 출력') if current_id=='default' else source
         return [('음원',original),('처리 형식',processing),('DSP',dsp),('앱 볼륨',vol),
                 ('WASAPI',stream if active else tr('연결 안 됨')),('출력',endpoint if active else tr('장치 선택'))]
+    def signal_nodes(self,chain,x,y,step,w):
+        for i,(label,value) in enumerate(chain):
+            cy=y+i*step
+            if i<5:self.d.line((x,cy,x,cy+step),fill='#525361',width=2)
+            self.rect(x-17,cy-17,35,35,'#373742',12)
+            self.ico(x,cy,(0xe8d6,0xe9d9,0xe9e9,0xe767,0xe839,0xe7f4)[i],16,self.signal_color())
+            self.txt(x+31,cy-10,label,12,GREY,True)
+            self.txt(x+31,cy+9,value,14,WHT,True,w-66,raw=True)
     def signal(self):
         self.dismiss_outputs();self.hide_hint()
         panel=tk.Canvas(shell,bg=INK,bd=0,highlightthickness=0,takefocus=True)
@@ -1797,17 +1980,11 @@ class Desk:
         panel.place(x=x,y=y,width=width,height=height)
         saved=self.im,self.d
         self.menu_surface(x,y,width,height)
-        self.txt(21,26,'신호 경로',18,WHT,True)
+        self.txt(20,26,'신호 경로',17,WHT,True)
         self.ico(width-25,26,0xe8bb,13,GREY)
-        self.d.line((16,52,width-16,52),fill='#41414b')
-        for i,(label,value) in enumerate(chain):
-            cy=82+i*56
-            if i<5:self.d.line((35,cy,35,cy+56),fill='#525361',width=2)
-            self.rect(18,cy-17,35,35,'#373743',12)
-            self.ico(35,cy,(0xe8d6,0xe9d9,0xe9e9,0xe767,0xe839,0xe7f4)[i],16,color)
-            self.txt(66,cy-10,label,12,GREY,True)
-            self.txt(66,cy+10,value,14,WHT,True,width-84,raw=True)
-        self.d.line((16,391,width-16,391),fill='#41414b')
+        self.d.line((16,52,width-16,52),fill=EDGE)
+        self.signal_nodes(chain,35,82,56,width-18)
+        self.d.line((16,391,width-16,391),fill=EDGE)
         self.d.line((204,408,204,431),fill='#474752')
         self.txt(102,418,'상세 경로',14,WHT,True,center=True)
         self.txt(306,418,'출력 장치 선택',14,CORAL,True,center=True)
@@ -1815,48 +1992,64 @@ class Desk:
         panel.delete('all');panel.create_image(0,0,anchor='nw',image=panel.photo)
         self.im,self.d=saved
     def more_audio(self,x,y,w,h):
-        self.txt(x,y+22,'고급 오디오',26,WHT,True)
-        self.pill(x+w-144,y,144,'출력 설정',lambda:self.nav('설정'))
-        self.txt(x,y+70,'재생 전환',16,WHT,True)
+        self.heading(x,y,'고급 오디오',x+w-144)
+        self.pill(x+w-144,y+1,144,'출력 설정',lambda:self.nav('설정'))
+        self.section(x,y+70,'재생 전환')
         def set_combo(box,n):
             box.current(n)
             if box==fade:queue()
         def pick(box):
             self.picker_menu(box['values'],lambda n:set_combo(box,n),box.current())
-        cw=(w-14)//2
-        self.field(x,y+94,cw,'크로스페이드 · 초',fade.get()+' s',lambda:pick(fade))
-        self.field(x+cw+14,y+94,cw,'장치 초기화 지연 · 적용 후 반영',delay.get()+' ms',lambda:pick(delay))
-        self.txt(x,y+193,'볼륨 및 출력 방식',16,WHT,True)
-        self.field(x,y+218,cw,'소프트웨어 볼륨','고정 100%' if volumeSlider['state']=='disabled' else '가변',lambda:volumeSlider.config(state='normal') if volumeSlider['state']=='disabled' else fixed())
+        cw=(w-8)//2
+        self.field(x,y+92,cw,'크로스페이드 · 초',fade.get()+' s',lambda:pick(fade),True)
+        self.field(x+cw+8,y+92,cw,'장치 초기화 지연 · 적용 후 반영',delay.get()+' ms',lambda:pick(delay),True)
+        self.section(x,y+189,'볼륨 및 출력 방식')
+        fixedout=volumeSlider['state']=='disabled'
+        self.field(x,y+211,cw,'소프트웨어 볼륨','고정 100%' if fixedout else '가변',lambda:volumeSlider.config(state='normal') if fixedout else fixed())
         def set_direct():
             direct.set(not direct.get());switch()
-        self.field(x+cw+14,y+218,cw,'Direct · PCM WAV / DSF DoP','켜짐' if direct.get() else '꺼짐',set_direct)
-        self.txt(x,y+309,'Direct는 DSP와 앱 볼륨을 우회합니다. 전환하기 전에 앰프 볼륨을 낮춰 주세요.',13,GREY,False,w)
-        self.pill(x,y+350,132,'DAC 볼륨',hardware)
-        self.pill(x+148,y+350,132,'출력 적용',apply,True)
-        self.pill(x+w-140,y+350,140,'기존 설정 창',self.config)
+        self.field(x+cw+8,y+211,cw,'Direct · PCM WAV / DSF DoP','켜짐' if direct.get() else '꺼짐',set_direct,on=direct.get())
+        self.txt(x,y+297,'Direct는 DSP와 앱 볼륨을 우회합니다. 전환하기 전에 앰프 볼륨을 낮춰 주세요.',13,GREY,False,w)
+        self.pill(x,y+324,132,'DAC 볼륨',hardware)
+        self.pill(x+144,y+324,140,'전체 설정 창',self.config)
+        self.pill(x+w-134,y+324,134,'변경 적용',apply,True)
+    def paint_mini(self,c,p,running):
+        saved=self.im,self.d
+        self.begin(340,126,CARD)
+        self.pic(thumb(p,60) if p else asset('sleeve.png'),0,0,60,60,8)
+        self.txt(74,18,(tags(p)[0] or p.stem) if p else '재생 중인 곡 없음',15,WHT,True,262,raw=bool(p))
+        self.txt(74,43,(tags(p)[1] or p.parent.name) if p else 'LUMA',13,GREY,False,262,raw=bool(p))
+        self.ico(74,100,0xe892,18);self.ico(194,100,0xe893,18)
+        self.play_mark(134,100,22,running)
+        self.ico(262,100,0xeb52 if p in favorites else 0xeb51,18,CORAL if p in favorites else GREY)
+        c.photo=ImageTk.PhotoImage(self.im);c.delete('all');c.create_image(0,0,image=c.photo,anchor='nw')
+        self.im,self.d=saved
+    def play_mark(self,x,y,r,running):
+        self.dot(x,y,r,WHT)
+        if running:
+            for dx in (-7,2):self.rect(x+dx,y-8,5,16,INK,1)
+        else:
+            m=Image.new('L',(72,88));ImageDraw.Draw(m).polygon([(8,4),(8,84),(66,44)],fill=255)
+            self.im.paste(INK,(x-7,y-11,x+11,y+11),m.resize((18,22),Image.Resampling.LANCZOS))
 
     def footer(self):
         w=self.w;self.begin(w,96,'#202027');self.off=self.bar;self.foot=[];self.areas=self.foot
         self.d.line((0,0,w,0),fill='#373741')
         p=songs[index] if 0<=index<len(songs) else None
-        self.d.ellipse((76,24,124,72),fill=WHT)
-        if dll.get(1):
-            for dx in (-7,2):self.rect(100+dx,40,5,16,INK,1)
-        else:self.d.polygon([(95,38),(95,58),(109,48)],fill=INK)
+        self.play_mark(100,48,24,dll.get(1))
         self.action(75,22,50,52,self.toggle)
         for xx,ic,fn in [(38,0xe892,lambda:self.step(-1)),(162,0xe893,lambda:self.step(1)),(w-426,0xe8b1,shuffle),(w-382,0xe8ee,self.loop),(w-338,0xe142,lambda:self.nav('대기열'))]:
             self.ico(xx,48 if xx<=162 else 34,ic,20 if xx<=162 else 17,CORAL if (fn==self.loop and repeat.current()) or (xx==w-338 and self.page=='대기열') else WHT)
             self.action(xx-20,26 if xx<=162 else 12,40,44,fn)
         if repeat.current()==1:self.txt(w-369,21,'1',10,CORAL)
-        self.d.line((195,18,195,78),fill='#3b3b43')
+        self.d.line((195,18,195,78),fill='#3b3b44')
         self.pic(thumb(p,66) if p else asset('sleeve.png'),218,15,66,66,6)
         self.action(218,12,66,70,lambda:self.nav('홈'))
         badge=102 if w>=1080 else 35
         left=w-494-badge
-        self.rect(left,17,badge,34,'#34343f',17)
+        self.rect(left,17,badge,34,PILL,17)
         dot=left+17
-        self.d.ellipse((dot-5,29,dot+5,39),fill=self.signal_color())
+        self.dot(dot,34,5,self.signal_color())
         if badge>35:self.txt(left+30,33,'신호 경로',13,WHT,True,70)
         self.action(left,10,badge,45,self.signal)
         self.txt(301,21,(tags(p)[0] or p.stem) if p else '재생 중인 곡 없음',16,WHT,True,w-800-badge,raw=bool(p))
@@ -1870,12 +2063,12 @@ class Desk:
         v=getattr(self,'preview',0) if self.dragging=='seek' and duration>0 else max(0,min(1,dll.get(0)/duration)) if duration>0 else 0
         self.txt(301,71,stamp(v*max(0,duration)),12,GREY)
         self.txt(sx+sw+11,71,stamp(max(0,duration)),12,GREY)
-        self.rect(sx,70,sw,4,'#52525f',2)
+        self.rect(sx,70,sw,4,'#505059',2)
         if v:self.rect(sx,70,max(2,int(sw*v)),4,CORAL,2)
-        self.d.line((w-300,18,w-300,78),fill='#3b3b43')
+        self.d.line((w-300,18,w-300,78),fill='#3b3b44')
         self.ico(w-266,32,0xe9e9,18,CORAL if not bypass and not actual_bits else GREY)
         self.action(w-287,10,41,43,lambda:self.nav('사운드'))
-        self.txt(w-267,67,'가',15,WHT,True,center=True);self.action(w-286,54,38,32,lyricWindow)
+        self.ico(w-266,67,0xed1e,17);self.action(w-286,54,38,32,lyricWindow)
         self.ico(w-218,30,0xe7f4,19)
         self.txt(w-197,29,source if active else '출력 설정',14,WHT,True,162)
         self.ico(w-22,30,0xe70d,12,GREY)
@@ -1885,7 +2078,7 @@ class Desk:
         fixedout=actual_bits or volumeSlider['state']=='disabled'
         self.rect(w-193,64,125,4,'#505059',2);vw=125 if fixedout else int(125*volumeSlider.get()/100)
         if vw:self.rect(w-193,64,vw,4,GREY if fixedout else WHT,2)
-        self.d.ellipse((w-198+vw,61,w-188+vw,71),fill=WHT)
+        self.dot(w-193+vw,66,6,WHT)
         self.txt(w-34,65,'고정' if fixedout else f'{volumeSlider.get():.0f}%',12,GREY,center=True)
         self.footpic=ImageTk.PhotoImage(self.im);self.c.delete('foot');self.c.create_image(0,self.bar,image=self.footpic,anchor='nw',tags='foot');self.c.tag_raise('tip')
 
