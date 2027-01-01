@@ -1,6 +1,6 @@
 # LUMA · Windows x64
 
-LUMA.exe 하나로 실행합니다. 프로그램 오른쪽 위에서 음악 추가를 누르면 파일, 폴더, 자동 수집 중 선택할 수 있습니다.
+LUMA-Setup.exe로 설치하거나 LUMA.exe 하나로 실행합니다. 이미 켜져 있을 때 다시 실행하면 열려 있는 창이 앞으로 나옵니다. 프로그램 오른쪽 위에서 음악 추가를 누르면 파일, 폴더, 자동 수집 중 선택할 수 있습니다.
 곡 옆 ••• 또는 우클릭으로 다음 곡 지정, 대기열과 재생목록 추가, 앨범과 아티스트로 이동, 즐겨찾기, 경로 복사를 할 수 있습니다. 앨범 커버도 우클릭할 수 있습니다.
 대기열과 재생목록에서는 곡을 끌어서 옮깁니다. 전체 재생은 대기열을 선택한 목록으로 바꿉니다. 대기열 관리에서 저장, 비우기, 한 단계 되돌리기를 합니다. 재생목록의 ••• 또는 우클릭으로 이름을 바꾸거나 삭제합니다.
 Ctrl+F로 검색하고 Enter로 첫 결과를 재생합니다. Alt+←는 이전 화면, Ctrl+Q는 대기열, Ctrl+S는 목록 저장, Ctrl+M은 음소거, Ctrl+↑↓는 볼륨, ←→는 10초 이동입니다. 미디어 키와 Windows 미디어 패널로도 조작합니다.
@@ -12,6 +12,7 @@ Ctrl+O로 파일을 추가하고 Ctrl+Shift+O로 폴더를 추가합니다. 설�
 Studio 폴더에서 Visual Studio 2022 Community x64 도구로 build.cmd를 실행하면 luma.dll을 만듭니다.
 Python 3.14 x64, Tk, Pillow가 필요합니다. LumaApp.py가 앱 진입점이고 packtools에는 패키징 도구가 있습니다.
 python release.py 실행 후 python validate.py로 dist\LUMA.exe를 단독 검증합니다. 테스트 통과 후 루트의 실행 파일을 갱신합니다.
+Inno Setup 6이 있으면 release.py가 installer\setup.iss로 dist\LUMA-Setup.exe도 만듭니다. 버전은 installer\make.py의 VERSION입니다. verify_setup.py는 이름이 다른 시험용 설치 파일로 설치, 바로가기, 업데이트, 제거를 확인하고 모두 지웁니다.
 테스트는 verify_views.py, verify.py, verify_ux.py, verify_library.py, verify_remote.py, verify_language.py, window_test.py로 나뉩니다. 테스트 중 기본 공유 출력을 무음으로 열 수 있습니다.
 LumaApp.py --test는 임시 데이터로 GUI와 DB를 확인합니다. verify_remote.py는 루프백 테스트입니다.
 

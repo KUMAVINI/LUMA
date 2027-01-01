@@ -36,6 +36,9 @@
 using Microsoft::WRL::ComPtr;
 static void initCOM();
 bool mfRead(const wchar_t* path,std::vector<unsigned char>* data,int& rate,int& channels){
+ // Windows N comes without these two. They are loaded late, so LUMA starts there as well and plays everything else.
+ static bool there=LoadLibraryExW(L"mfplat.dll",nullptr,LOAD_LIBRARY_SEARCH_SYSTEM32)&&LoadLibraryExW(L"mfreadwrite.dll",nullptr,LOAD_LIBRARY_SEARCH_SYSTEM32);
+ if(!there)return false;
  initCOM();static auto status=MFStartup(MF_VERSION,MFSTARTUP_LITE);
  if(FAILED(status)||GetFileAttributesW(path)==INVALID_FILE_ATTRIBUTES)return false;
  ComPtr<IMFSourceReader> src;

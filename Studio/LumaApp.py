@@ -1,4 +1,5 @@
 from audio_api import *
+from ctypes import wintypes as win
 import tkinter as tk
 from tkinter import ttk,filedialog,font as tkfont
 from functools import lru_cache
@@ -31,6 +32,15 @@ import qr
 import languages as i18n
 from languages import tr
 test='--test' in sys.argv
+def only_one():
+    """An event for a second start with the same library: it calls the window that is open and ends. The installer waits while the first name exists."""
+    k=ct.WinDLL('kernel32',use_last_error=True);k.CreateMutexW(None,False,'LUMA.running')
+    k.CreateEventW.restype=ct.c_void_p;ct.set_last_error(0)
+    call=win.HANDLE(k.CreateEventW(None,False,False,'LUMA '+hashlib.sha1(str(data).lower().encode()).hexdigest()))
+    if ct.get_last_error()==183:
+        ct.windll.user32.AllowSetForegroundWindow(-1);k.SetEvent(call);sys.exit()
+    return call
+called=None if test else only_one()
 shell=tk.Tk()
 shell.withdraw()
 shell.title('LUMA')
@@ -115,7 +125,6 @@ def scale(parent,lo,hi,v,fn):
     w=tk.Scale(parent,from_=lo,to=hi,orient='horizontal',resolution=.1,showvalue=False,highlightthickness=0,bd=0,width=6,sliderlength=12,sliderrelief='flat',bg=fg,troughcolor='#505059',activebackground=mint)
     w.set(v);w.configure(command=fn);w.pack(side='left',fill='x',expand=True,padx=8);return w
 import random,sqlite3,queue as mailbox
-from ctypes import wintypes as win
 user=ct.windll.user32
 user.GetAncestor.restype=win.HWND
 def frame_of(w):
@@ -974,6 +983,7 @@ if not test:
 def tick():
     global tag_time
     follow();watch_output()
+    if called and ct.windll.kernel32.WaitForSingleObject(called,0)==0:show_up()
     if not dll.get(2):desk.ended=False
     elif index>=0 and not desk.ended:
         desk.ended=True   # once: what is added to the queue later waits for the listener
@@ -1094,6 +1104,7 @@ def close():
     save_settings();dll.mediaClose()
     dll.shutdownAudio()
     db.close()
+    if called:ct.windll.kernel32.CloseHandle(called)   # from here on a new start opens its own window
     shell.destroy()
 app.protocol('WM_DELETE_WINDOW',app.withdraw)
 shell.protocol('WM_DELETE_WINDOW',close)
@@ -1154,6 +1165,11 @@ def trim_frame(event=None):
         drop_caption(wrapper())
         if shell.state()=='normal' and shell.winfo_viewable() and not shell.attributes('-fullscreen'):
             normal_window=[shell.winfo_width(),shell.winfo_height(),shell.winfo_x(),shell.winfo_y()]
+def show_up():
+    """LUMA was started once more: bring its window to the front."""
+    if user.IsIconic(wrapper()):user.ShowWindow(wrapper(),9)
+    w=modal if modal is not None and modal.winfo_exists() else shell
+    w.lift();w.focus_force()
 def zoom():
     if shell.attributes('-fullscreen'):shell.attributes('-fullscreen',False)
     else:shell.state('normal' if user.IsZoomed(wrapper()) else 'zoomed')
@@ -2712,7 +2728,7 @@ class Desk:
         a.save(path)
 
 
-select_language(prefs.get('language','ko'))
+select_language(prefs.get('language') or ('ko' if test or ct.windll.kernel32.GetUserDefaultUILanguage()&1023==18 else 'en'))   # the first start speaks the language of Windows. 18: Korean
 threading.Thread(target=read_tags,daemon=True).start()
 desk=Desk()
 desk.preamp(prefs.get('pre',0));cross.set(prefs.get('feed',0));dll.set(11,cross.get()/100)

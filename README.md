@@ -6,9 +6,18 @@ A Windows x64 music player for local collections. Browse albums, run a listening
 
 ![Home screen with a sample library and customizable widgets](docs/home-en.png)
 
+## Install
+
+1. Download and run [LUMA-Setup.exe](https://github.com/KUMAVINI/LUMA/releases/latest/download/LUMA-Setup.exe). You need 64-bit Windows 10 or later.
+2. Choose whether you want a desktop shortcut, then install. LUMA is always added to the Start menu. No administrator rights and no Python are needed.
+
+LUMA has no code signature, so Windows may show "Windows protected your PC". If the file comes from this repository, select **More info → Run anyway**.
+
+To update, close LUMA and run the new installer. To remove it, use **Windows Settings → Apps**. Your library, playlists and settings stay in both cases.
+
 ## First listen
 
-1. Launch LUMA after building it, or run the source as described below. Choose **English** in **설정** (Settings) or click **EN** in the top bar on wider windows. LUMA saves your choice. The remote follows the desktop language until you choose a language on that device.
+1. Open LUMA from the Start menu or the desktop. It starts in Korean when Windows is displayed in Korean and in English otherwise. Change it in **Settings** or, on wider windows, in the top bar. LUMA saves your choice. The remote follows the desktop language until you choose a language on that device.
 2. Select **Add music** to add files or a folder. Choose **Watch folder** to watch a folder for new tracks.
 3. Open **Home → Edit widgets** to reorder or hide library counts, recent activity, shortcuts and most-played tracks.
 4. Right-click a track or an album to play it next, or add it to the end of the queue or to a playlist. Drag tracks to reorder them in **Queue** and in playlists. **Play all** replaces the current queue, and **Manage → Bring back the last queue** undoes that. Use `•••` on a playlist to rename or delete it.
@@ -31,7 +40,7 @@ The bottom bar keeps transport controls on the left, track and progress informat
 
 **Direct mode bypasses software volume and DSP. Turn down the amplifier first.** Direct PCM is limited to compatible 16/24-bit PCM WAV. Stereo DSF via DoP is experimental and requires a compatible DAC. The hardware output has not been independently verified. ASIO and native DSD are not implemented.
 
-WAV, FLAC and MP3 are the primary formats. Other extensions depend on Windows Media Foundation codecs and a 384 MiB decoded PCM limit per fallback track.
+WAV, FLAC and MP3 are the primary formats. Other extensions depend on Windows Media Foundation codecs and a 384 MiB decoded PCM limit per fallback track. Windows N editions need Microsoft's Media Feature Pack for M4A, AAC and WMA.
 
 ## Phone remote
 
@@ -78,11 +87,12 @@ python -m venv .venv
 .\.venv\Scripts\python.exe LumaApp.py
 ```
 
-Close the player before packaging. The output is a single windowed executable at `Studio\dist\LUMA.exe`. The source repository excludes compiled binaries.
+Close the player before packaging. The output is a single windowed executable at `Studio\dist\LUMA.exe`. The source repository excludes compiled binaries. With [Inno Setup 6](https://jrsoftware.org/isinfo.php) installed (`winget install JRSoftware.InnoSetup`), the installer `Studio\dist\LUMA-Setup.exe` is built as well. The version number is in [make.py](Studio/installer/make.py).
 
 ```powershell
 .\.venv\Scripts\python.exe release.py
 .\.venv\Scripts\python.exe validate.py
+.\.venv\Scripts\python.exe verify_setup.py
 ```
 
 ## Verification
@@ -90,7 +100,7 @@ Close the player before packaging. The output is a single windowed executable at
 Run from `Studio` using the same environment. Some checks open the default Windows shared output with silence. The window test briefly opens a desktop window.
 
 ```powershell
-foreach ($test in 'verify.py','verify_ux.py','verify_views.py','verify_remote.py','verify_language.py','window_test.py') {
+foreach ($test in 'verify.py','verify_ux.py','verify_library.py','verify_views.py','verify_remote.py','verify_language.py','window_test.py') {
     .\.venv\Scripts\python.exe $test
     if ($LASTEXITCODE) { throw $test }
 }
@@ -114,7 +124,7 @@ These tests cover synthetic PCM, DoP framing, FIR routing, EQ curves, widgets, q
 
 ## Data
 
-The local SQLite library and preferences live under `%LOCALAPPDATA%\LumaStudio`. The folder watcher checks for additions every 45 seconds; stop it under **Add music → Watched folders**. Removed files are not automatically purged. **Settings → Clean up library** takes them out at once and keeps the music of drives that are not connected. Place UTF-8 `.lrc` lyrics beside the matching track.
+The local SQLite library and preferences live under `%LOCALAPPDATA%\LumaStudio`. Delete this folder after removing LUMA if you want them gone too. The folder watcher checks for additions every 45 seconds; stop it under **Add music → Watched folders**. Removed files are not automatically purged. **Settings → Clean up library** takes them out at once and keeps the music of drives that are not connected. Place UTF-8 `.lrc` lyrics beside the matching track.
 
 ## License
 

@@ -28,6 +28,7 @@ for k in range(10):
         pt.append((i,int(y)))
     d.polygon(pt+[(800,800)],fill=mix((234,128,99),(19,15,38),(k/9)**.78))
 a=grain(a,27)
+a.crop((225,0,643,800)).save(Path('installer')/'side.png')
 d=ImageDraw.Draw(a)
 d.text((42,36),'L U M A     /     S T E R E O',font=ImageFont.truetype('seguisb.ttf',20),fill='white')
 d.text((42,691),'Afterglow',font=ImageFont.truetype('georgiai.ttf',60),fill='#fff3de')
@@ -75,3 +76,4 @@ def icon(n):
     return img
 icon(256).save(base/'luma.ico',sizes=[(i,i) for i in [16,24,32,48,64,128,256]])
 icon(128).save(base/'mark.png')
+space=Image.new('RGBA',(200,200));space.alpha_composite(icon(128),(36,36));space.save(Path('installer')/'mark.png')
