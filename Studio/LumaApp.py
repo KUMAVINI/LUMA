@@ -778,6 +778,7 @@ class Desk:
             elif abs(x-self.w+218)<18:text='음소거 전환  Ctrl+M'
             elif abs(x-self.w+266)<18:text='동기화 가사'
         elif y<0 and self.width+self.x-50<=x<self.width+self.x and any(yy<=e.y<yy+58 for yy,p,i in self.rowhits):text='곡 메뉴  ·  우클릭'
+        if self.hit(e.x,e.y)==self.signal:text='신호 경로'
         if text==self.tipkey:return
         self.tipkey=text;self.c.delete('tip')
         if self.tip_job:shell.after_cancel(self.tip_job)
@@ -1048,6 +1049,7 @@ class Desk:
         f=(int(dll.get(0)*5),dll.get(1),volumeSlider.get(),index,repeat.get(),len(favorites))
         if self.lastfoot!=f and self.bar is not None and not self.dragging:
             self.lastfoot=f;self.footer()
+        if hasattr(self.output_popup,'signal_state'):self.paint_signal(self.output_popup)
         shell.after(160,self.poll)
     def begin(self,w,h,color):
         self.im=Image.new('RGB',(w,h),color);self.d=ImageDraw.Draw(self.im)
@@ -1705,14 +1707,12 @@ class Desk:
         elif self.module==tabs[2]:
             self.route_panel(x,y,w,h)
         elif self.module==tabs[3]:
-            fmt={1:'U8',2:'S16',3:'S24',4:'S32',5:'F32'}.get(int(dll.get(8)),'—')
-            chain=[('음원',sourceformat or '곡을 선택하세요'),('처리 형식',f'{rate} Hz   /   {channels} ch'),('DSP','우회' if bypass or actual_bits else 'EQ'+('  +  FIR' if wet and loadedIR else '')+('  +  Crossfeed' if cross.get() and channels==2 else '')),('WASAPI',f'{"독점" if active and actual_ex else "공유"}    {int(dll.get(6))} Hz   {fmt}' if active else '연결 안 됨'),('출력',source or '장치 선택')]
-            for j,(name,v) in enumerate(chain):
-                yy=y+j*54
-                if j<4:self.d.line((x+17,yy+21,x+17,yy+75),fill='#484856',width=2)
-                self.d.ellipse((x+11,yy+15,x+23,yy+27),fill=CORAL)
-                self.txt(x+44,yy+21,name,14,GREY,True);self.txt(x+190,yy+21,v,16,WHT,True,w-195)
-            self.pill(x,y+283,149,'출력 설정',lambda:self.nav('설정'))
+            for j,(name,v) in enumerate(self.signal_chain()):
+                yy=y+j*45
+                if j<5:self.d.line((x+17,yy+21,x+17,yy+66),fill='#484856',width=2)
+                self.d.ellipse((x+11,yy+15,x+23,yy+27),fill=self.signal_color())
+                self.txt(x+44,yy+21,name,14,GREY,True);self.txt(x+190,yy+21,v,15,WHT,True,w-195,raw=True)
+            self.pill(x,y+275,149,'출력 설정',lambda:self.nav('설정'))
         else:
             self.txt(x,y+34,'Tailscale 리모컨',22,WHT,True)
             self.txt(x,y+86,'같은 Tailscale 네트워크에서 휴대폰 브라우저로 연결하세요.',15,GREY)
@@ -1740,8 +1740,80 @@ class Desk:
         self.txt(x,y+225,'스테레오 출력 전용  ·  700 Hz',14,GREY)
         self.field(x,y+252,198,'혼합 강도',f'{cross.get():g}%',lambda:self.number('강도 %',cross.get(),0,100,feed))
 
+    @staticmethod
+    @lru_cache(64)
+    def source_depth(p):
+        if p.suffix.lower()=='.wav':
+            depth=bits(p)
+            if depth:return f'   ·   {depth} bit'
+        return ''
+    def signal_color(self):
+        if not active or not 0<=index<len(songs):return GREY
+        return '#bea0ff' if actual_bits else '#74cafa' if bypass else '#69dabb'
+    def signal_chain(self):
+        p=songs[index] if 0<=index<len(songs) else None
+        fmt={1:'U8',2:'S16',3:'S24',4:'S32',5:'F32'}.get(int(dll.get(8)),'—')
+        original=tr('곡을 선택하세요')
+        if p:
+            original=(p.suffix[1:].upper()+'   ·   '+sourceformat+self.source_depth(p)) if p.suffix.lower()!='.dsf' else sourceformat
+        processing=f'{rate/1000:g} kHz   ·   {channels} ch'
+        if actual_bits:processing+=f'   ·   Direct {actual_bits} bit'
+        elif p and sourceformat.split(' ')[0]!=str(rate):processing+='   ·   '+tr('샘플레이트 변환')
+        effects=['EQ',tr('프리앰프')+f' {sliders[0].get():+g} dB']
+        if wet and loadedIR:effects.append('FIR')
+        if cross.get() and channels==2:effects.append('Crossfeed')
+        dsp=tr('우회') if bypass or actual_bits else '  ·  '.join(effects)
+        vol=tr('볼륨 우회') if actual_bits else f'{volumeSlider.get():g}%'
+        mode=tr('독점' if actual_ex else '공유')
+        stream=f'{mode}   ·   {dll.get(6)/1000:g} kHz   ·   {int(dll.get(7))} ch   ·   {fmt}'
+        endpoint=tr('Windows 기본 출력') if current_id=='default' else source
+        return [('음원',original),('처리 형식',processing),('DSP',dsp),('앱 볼륨',vol),
+                ('WASAPI',stream if active else tr('연결 안 됨')),('출력',endpoint if active else tr('장치 선택'))]
     def signal(self):
-        self.module='신호 경로';self.nav('사운드')
+        self.dismiss_outputs();self.hide_hint()
+        panel=tk.Canvas(shell,bg=INK,bd=0,highlightthickness=0,takefocus=True)
+        self.output_popup=panel
+        panel.signal_state=None
+        panel.bind('<Escape>',self.dismiss_outputs)
+        panel.bind('<FocusOut>',self.dismiss_outputs)
+        def choose_action(x,y):
+            if y<52 and x>350:self.dismiss_outputs()
+            elif y>=391:
+                self.dismiss_outputs()
+                if x<204:self.module='신호 경로';self.nav('사운드')
+                else:self.output_list()
+        panel.bind('<Button-1>',lambda e:choose_action(e.x,e.y))
+        panel.bind('<Return>',lambda e:choose_action(100,410))
+        panel.bind('<Motion>',lambda e:panel.config(cursor='hand2' if e.y>=391 or (e.y<52 and e.x>350) else ''))
+        self.paint_signal(panel);panel.focus_set()
+    def paint_signal(self,panel):
+        chain=self.signal_chain()
+        color=self.signal_color()
+        state=(chain,color,self.w,self.bar,i18n.lang)
+        if state==panel.signal_state:return
+        panel.signal_state=state
+        width,height=408,446
+        x,y=self.w-702,self.bar-height-8
+        panel.place(x=x,y=y,width=width,height=height)
+        saved=self.im,self.d
+        self.menu_surface(x,y,width,height)
+        self.txt(21,26,'신호 경로',18,WHT,True)
+        self.ico(width-25,26,0xe8bb,13,GREY)
+        self.d.line((16,52,width-16,52),fill='#41414b')
+        for i,(label,value) in enumerate(chain):
+            cy=82+i*56
+            if i<5:self.d.line((35,cy,35,cy+56),fill='#525361',width=2)
+            self.rect(18,cy-17,35,35,'#373743',12)
+            self.ico(35,cy,(0xe8d6,0xe9d9,0xe9e9,0xe767,0xe839,0xe7f4)[i],16,color)
+            self.txt(66,cy-10,label,12,GREY,True)
+            self.txt(66,cy+10,value,14,WHT,True,width-84,raw=True)
+        self.d.line((16,391,width-16,391),fill='#41414b')
+        self.d.line((204,408,204,431),fill='#474752')
+        self.txt(102,418,'상세 경로',14,WHT,True,center=True)
+        self.txt(306,418,'출력 장치 선택',14,CORAL,True,center=True)
+        panel.photo=ImageTk.PhotoImage(self.im)
+        panel.delete('all');panel.create_image(0,0,anchor='nw',image=panel.photo)
+        self.im,self.d=saved
     def more_audio(self,x,y,w,h):
         self.txt(x,y+22,'고급 오디오',26,WHT,True)
         self.pill(x+w-144,y,144,'출력 설정',lambda:self.nav('설정'))
@@ -1780,9 +1852,16 @@ class Desk:
         self.d.line((195,18,195,78),fill='#3b3b43')
         self.pic(thumb(p,66) if p else asset('sleeve.png'),218,15,66,66,6)
         self.action(218,12,66,70,lambda:self.nav('홈'))
-        self.txt(301,21,(tags(p)[0] or p.stem) if p else '재생 중인 곡 없음',16,WHT,True,w-795,raw=bool(p))
-        self.txt(301,45,(tags(p)[1] or p.parent.name) if p else 'LUMA',13,GREY,False,w-795,raw=bool(p))
-        self.action(300,8,w-795,47,self.signal)
+        badge=102 if w>=1080 else 35
+        left=w-494-badge
+        self.rect(left,17,badge,34,'#34343f',17)
+        dot=left+17
+        self.d.ellipse((dot-5,29,dot+5,39),fill=self.signal_color())
+        if badge>35:self.txt(left+30,33,'신호 경로',13,WHT,True,70)
+        self.action(left,10,badge,45,self.signal)
+        self.txt(301,21,(tags(p)[0] or p.stem) if p else '재생 중인 곡 없음',16,WHT,True,w-800-badge,raw=bool(p))
+        self.txt(301,45,(tags(p)[1] or p.parent.name) if p else 'LUMA',13,GREY,False,w-800-badge,raw=bool(p))
+        self.action(300,8,w-800-badge,47,self.signal)
         if p:
             self.ico(w-470,34,0xeb52 if p in favorites else 0xeb51,17,CORAL if p in favorites else GREY)
             self.action(w-490,12,40,44,star)

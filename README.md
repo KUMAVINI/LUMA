@@ -13,6 +13,8 @@ A Windows x64 music player for local collections. Browse albums, run a listening
 3. Open **Home → Edit widgets** to reorder or hide library counts, recent activity, shortcuts and most-played tracks.
 4. Right-click a track to play it next or add it to the end of the queue. Open **Queue** to edit the order. **Play all** replaces the current queue.
 
+Click **Signal path** beside the track title to inspect the source, processing, DSP, app volume, WASAPI stream and output without leaving your current view. In narrow windows the button becomes a colored dot. Green indicates DSP enabled, blue means DSP bypassed, purple means Direct and gray means idle or disconnected. These colors do not certify bit-perfect playback.
+
 The bottom bar keeps transport controls on the left, track and progress information in the middle, and DSP, output and volume on the right. Click the output name in the footer or sidebar to switch devices without leaving the current screen. The picker marks the active device. Use the arrow keys and Enter, or choose **Output settings** for more options. Disable Direct before quick switching.
 
 ## Sound Studio

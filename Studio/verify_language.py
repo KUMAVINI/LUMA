@@ -42,6 +42,14 @@ for code in ('en','ko','en'):
     if code=='en':
         desk.picker_menu(desk.kinds,lambda i:None,2,'필터')
         shot('picker');desk.dismiss_outputs()
+    desk.nav('홈');desk.render()
+    desk.hit(desk.w-510,desk.bar+34)()
+    panel=desk.output_popup
+    assert panel.signal_state and desk.page=='홈' and 'WAV' in desk.signal_chain()[0][1]
+    shot('signal-'+code)
+    volumeSlider.set(21);desk.paint_signal(panel)
+    assert '21%'==desk.signal_chain()[3][1]
+    desk.dismiss_outputs();desk.nav('사운드')
     for side in ('side','bottom'):
         desk.render()
         if side=='side':desk.hit(50,desk.bar-44)()
