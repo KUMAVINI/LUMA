@@ -2,7 +2,7 @@ from audio_api import *
 import tkinter as tk
 from tkinter import ttk,filedialog,font as tkfont
 from functools import lru_cache
-from PIL import Image,ImageDraw,ImageFont,ImageTk,ImageOps
+from PIL import Image,ImageChops,ImageDraw,ImageFont,ImageTk,ImageOps
 import sys,time,threading,subprocess,ipaddress,json,hashlib,io
 root=Path(__file__).resolve().parent.parent
 import os,shutil,traceback
@@ -206,8 +206,8 @@ db=sqlite3.connect(':memory:' if test else str((data/'music.db')))
 db.executescript("""CREATE TABLE IF NOT EXISTS tracks(path TEXT PRIMARY KEY,fav INTEGER DEFAULT 0,plays INTEGER DEFAULT 0,last REAL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS lists(name TEXT PRIMARY KEY,items TEXT);""")
 favorites={Path(p) for p, in db.execute('SELECT path FROM tracks WHERE fav')}
-def persist(name='@queue'):
-    db.execute('INSERT OR REPLACE INTO lists VALUES(?,?)',(name,json.dumps(list(map(str,songs)))))
+def persist(name='@queue',items=None):
+    db.execute('INSERT OR REPLACE INTO lists VALUES(?,?)',(name,json.dumps(list(map(str,songs if items is None else items)))))
     db.commit()
 def remember():
     db.executemany('INSERT OR IGNORE INTO tracks(path) VALUES(?)',[(str(p),) for p in songs])
@@ -243,7 +243,7 @@ def star():
     db.execute('UPDATE tracks SET fav=? WHERE path=?',(int(p in favorites),str(p)));db.commit();refresh()
 def shuffle():
     global index
-    p=songs[index] if index>=0 else None
+    if 'desk' in globals():desk.keep()
     rest=songs[index+1:]
     random.shuffle(rest);songs[index+1:]=rest
     if 'desk' in globals():desk.notify(f'남은 {len(rest)}곡을 섞었습니다')
@@ -321,9 +321,13 @@ def switch():
     if index>=0:choose(index,False)
     elif actual_bits:open_device(48000,2)
 def remote_cmd(cmd):
+    if isinstance(cmd,tuple) and cmd[0] in ('like','unlike'):   # also for a track that plays on the phone
+        p=track_paths.get(cmd[1])
+        if p and (p in favorites)!=(cmd[0]=='like'):desk.like(p)
+        return
     if (direct.get() or actual_bits) and cmd!='pause':return
     if type(cmd)==int:
-        if 0<=cmd<len(songs) and not direct.get():choose(cmd)
+        if 0<=cmd<len(songs) and not direct.get():desk.play_at(cmd)
     elif isinstance(cmd,tuple):
         name,value=cmd
         if name=='seek':
@@ -331,6 +335,13 @@ def remote_cmd(cmd):
         elif name=='volume':
             if volumeSlider['state']!='disabled':volumeSlider.set(value);volume(value)
         elif name in ('up','down','drop'):desk.edit(value,{'up':-1,'down':1,'drop':0}[name])
+        elif name=='take':   # the phone hands over what it was playing
+            ids,i,pos=value;paths=[track_paths.get(k) for k in ids]
+            if None in paths:return
+            if paths!=songs:
+                desk.keep();dll.set(7,0);dll.unqueue();songs[:]=paths;persist()
+            choose(i,False)
+            if index==i:dll.seek(min(pos,max(0,duration-1)));play()
         else:
             p=track_paths.get(value)
             if p is None:return
@@ -354,12 +365,12 @@ def track_id(p):
     key=hashlib.sha1(str(p).encode('utf-8','replace')).hexdigest()[:12]
     track_paths[key]=p;return key
 def album_of(p):return tags(p)[2] or p.parent.name,p.parent
-def track_row(p):return [track_id(p),tags(p)[0] or p.stem,tags(p)[1] or p.parent.name]
+def track_row(p):return [track_id(p),tags(p)[0] or p.stem,tags(p)[1] or p.parent.name,album_of(p)[0],p.suffix.lower(),p in favorites]
 shared=None;shared_rows=[];shared_rev=0
 def remote_state(running):
     global shared,shared_rows,shared_rev
-    if songs[:1500]!=shared:
-        shared=songs[:1500];shared_rows=[track_row(p) for p in shared];shared_rev+=1
+    if (songs[:1500],len(favorites))!=shared:
+        shared=songs[:1500],len(favorites);shared_rows=[track_row(p) for p in shared[0]];shared_rev+=1
     p=songs[index] if 0<=index<len(songs) else None
     def both(make):
         before=i18n.lang;said={}
@@ -368,20 +379,22 @@ def remote_state(running):
         finally:i18n.lang=before
         return said
     fixedout=bool(actual_bits) or volumeSlider['state']=='disabled'
-    row=track_row(p) if p else ['','','']
-    return dict(rev=shared_rev,queue=shared_rows,index=index,art=row[0],title=row[1],artist=row[2],album=album_of(p)[0] if p else '',
+    row=track_row(p) if p else ['']*4
+    return dict(rev=shared_rev,queue=shared_rows,index=index,art=row[0],title=row[1],artist=row[2],album=row[3],
         playing=bool(running),pos=round(dll.get(0),2),duration=round(max(0,duration),2),volume=None if fixedout else round(volumeSlider.get()),
         fav=p in favorites,repeat=repeat.current(),dsp=not bypass,ir=wet if loadedIR else None,direct=bool(direct.get() or actual_bits),
         color=desk.signal_color(),chain=both(lambda:[[tr(label),value] for label,value in desk.signal_chain()]),
-        tracks=len(desk.database),notice=both(lambda:tr(desk.notice_key)) if desk.notice else None,
+        tracks=len(desk.database),likes=len(favorites),notice=both(lambda:tr(desk.notice_key)) if desk.notice else None,
         language=i18n.lang,connected=active)
 def remote_answers():
     for want in server.take(4):
         if want[0]=='library':
             groups={};rows=[]
             for p in desk.database[:20000]:
-                name=album_of(p);rows.append(track_row(p)+[name[0],groups.setdefault(name,len(groups))])
+                rows.append(track_row(p)+[groups.setdefault(album_of(p),len(groups))])
             server.answer(want,json.dumps(rows))
+        elif want[0]=='file':
+            p=track_paths.get(want[1]);server.answer(want,str(p) if p and p.suffix.lower() in server.AUDIO else '')
         elif want[1] in track_paths:
             out=io.BytesIO();picture(track_paths[want[1]],int(want[2])).save(out,'JPEG',quality=88)
             server.answer(want,out.getvalue())
@@ -434,6 +447,9 @@ def pathinfo():
     state='우회' if bypass else 'EQ'+(' + FIR' if loadedIR and wet else '')
     if actual_bits:state=f'DIRECT {actual_bits}bit · 볼륨 우회'
     status.config(text=tr(f'{sourceformat} → {rate} Hz / {channels}ch · {state} → WASAPI {"독점" if actual_ex else "공유"} · {int(dll.get(6))} Hz / {int(dll.get(7))}ch {fmt} · {source}'[:130]))
+def playable(p):
+    """Whether p can be opened now. DSF needs Direct and a question to the listener, so it never starts by itself."""
+    return p.suffix.lower()!='.dsf' and p.is_file() and probe(p)[0]>0
 def nextindex():
     if index<0 or songs[index].suffix.lower()=='.dsf':return -1
     if repeat.current()==1:return index
@@ -792,12 +808,13 @@ def collect():
         known={Path(x) for x, in db.execute('SELECT path FROM tracks')}
         new=files-known
         if new:
-            db.executemany('INSERT OR IGNORE INTO tracks(path) VALUES(?)',[(str(p),) for p in new]);db.commit()
+            db.executemany('INSERT OR IGNORE INTO tracks(path) VALUES(?)',[(str(p),) for p in sorted(new)]);db.commit()
             picker.set(tr('전체 · 새 곡 '+str(len(new))))
+            if 'desk' in globals():desk.notify(f'{len(new)}곡을 라이브러리에 추가했습니다')
     app.after(2000,collect)
 def watch():
     folder=filedialog.askdirectory()
-    if folder and folder not in watchdirs:watchdirs.append(folder)
+    if folder and folder not in watchdirs:watchdirs.append(folder);save_settings()
 def fullscreen(*a):app.attributes('-fullscreen',not app.attributes('-fullscreen'))
 def key(e):
     if e.widget.winfo_class() in ('Entry','TCombobox','Button'):return
@@ -825,9 +842,12 @@ def tick():
         tag=t;index=queued[1];duration=dll.get(5);refresh();logplay()
         f=probe(songs[index]);sourceformat=f'{f[0]} Hz / {f[1]}ch'
         cover();title.config(text=desc(songs[index]));pathinfo();queue()
-    if index>=0 and dll.get(2) and nextindex()>=0:
-        j=nextindex();index=-1;choose(j)
-    now=dll.get(0);running=dll.get(1)
+    if not dll.get(2):desk.stuck=None
+    elif index>=0:
+        if repeat.current()==1:
+            j=index;index=-1;choose(j)
+        elif desk.stuck!=(index,len(songs)) and (index+1<len(songs) or repeat.current()==2):desk.step(1,True)
+    now=dll.get(0);running=dll.get(1);windows_media(now,bool(running))
     if not drag:pos.set(min(100,100*now/duration) if duration>0 else 0)
     clock.config(text=stamp(now)+'     /     '+stamp(max(0,duration)))
     go.config(text=tr('정지' if running else '재생'))
@@ -844,6 +864,26 @@ def tick():
             server.last=time.monotonic();server.state=now
         remote_answers()
     app.after(120,tick)
+media=False;media_track=None;media_seen=(0,0.,0.)
+def windows_media(now,running):
+    """Media keys, headset buttons and the Windows media panel."""
+    global media_track,media_seen
+    if not media:return
+    while k:=dll.mediaTake():
+        if k==3:desk.step(1)
+        elif k==4:desk.step(-1)
+        elif songs and (k==1)!=bool(dll.get(1)):desk.toggle()
+    at=dll.mediaJump()
+    if at>=0 and index>=0:dll.seek(min(at,duration));now=dll.get(0)
+    p=songs[index] if 0<=index<len(songs) else None;running=bool(dll.get(1))
+    if p!=media_track:
+        media_track=p;out=io.BytesIO()
+        if p:picture(p,320).save(out,'JPEG',quality=88)
+        row=track_row(p) if p else ['']*4
+        dll.mediaShow(row[1],row[2],row[3],out.getvalue(),out.tell());media_seen=(-1,0.,0.)
+    state,at,when=media_seen;wanted=0 if p is None else 1 if running else 2;t=time.monotonic()
+    if state!=wanted or t-when>5 or abs(at+(t-when)*running-now)>1:
+        media_seen=(wanted,now,t);dll.mediaState(wanted,now,max(0,duration))
 def select_language(code):
     if code not in ('en','ko'):return
     i18n.lang=code
@@ -881,13 +921,45 @@ def select_language(code):
 
 def save_settings():
     if test or 'desk' not in globals():return
-    settings.write_text(json.dumps(dict(language=i18n.lang,widgets=desk.widgets,hidden=list(desk.hidden),activity=desk.activity_mode,pre=sliders[0].get(),feed=cross.get(),sort=desk.order,watch=watchdirs,mode=mode.current(),bands=bands,devices=profiles,flags=[v.get() for v in flags])),encoding='utf-8')
+    now=session();prefs.update(now)
+    fresh=settings.with_suffix('.new')
+    fresh.write_text(json.dumps(dict(language=i18n.lang,widgets=desk.widgets,hidden=list(desk.hidden),activity=desk.activity_mode,pre=sliders[0].get(),feed=cross.get(),sort=desk.order,albums=desk.album_order,watch=watchdirs,mode=mode.current(),bands=bands,devices=profiles,flags=[v.get() for v in flags],**now)),encoding='utf-8')
+    os.replace(fresh,settings)
+def session():
+    """Where the listener is now: volume, repeat, track and window."""
+    loud=volumeSlider.get()
+    if volumeSlider['state']=='disabled':loud=prefs.get('volume',35)   # fixed 100% is never kept for the next start
+    elif not loud:loud=desk.restore_volume
+    return dict(volume=loud,repeat=repeat.current(),at=[index,str(songs[index]),round(dll.get(0),1)] if 0<=index<len(songs) else None,
+        window=normal_window,zoomed=bool(user.IsZoomed(wrapper())))
+def resume():
+    """Continue, paused, where the last session ended."""
+    try:
+        loud=float(prefs.get('volume',35));again=int(prefs.get('repeat',0));at=prefs.get('at')
+        if 0<loud<=100:volumeSlider.set(loud);volume(loud)
+        if again in (0,1,2):repeat.current(again)
+        if at:
+            i,name,seconds=int(at[0]),Path(at[1]),float(at[2])
+            if 0<=i<len(songs) and songs[i]==name and playable(name):
+                choose(i,False)
+                if index==i:dll.seek(max(0,min(seconds,duration-1)))
+    except (TypeError,ValueError,IndexError):pass
+def place_window():
+    """The last size and position, when that place is still on a screen."""
+    try:w,h,x,y=map(int,prefs['window'])
+    except (KeyError,TypeError,ValueError):return
+    left,top,wide,high=(user.GetSystemMetrics(i) for i in (76,77,78,79))
+    w=max(960,min(w,wide));h=max(610,min(h,high))
+    if not (left-40<=x<=left+wide-200 and top<=y<=top+high-120):return
+    shell.geometry(f'{w}x{h}+{x}+{y}');shell.update_idletasks()
+    a,b=shell.winfo_width()-w,shell.winfo_height()-h   # the frame that is taken away counts as size
+    if a or b:shell.geometry(f'{w-a}x{h-b}+{x}+{y}')
 def close():
     if modal is not None and modal.winfo_exists():
         modal.lift();modal.focus_force();return
+    save_settings();dll.mediaClose()
     dll.shutdownAudio()
     db.close()
-    save_settings()
     shell.destroy()
 app.protocol('WM_DELETE_WINDOW',app.withdraw)
 shell.protocol('WM_DELETE_WINDOW',close)
@@ -923,8 +995,13 @@ def thumb(p,n):
     return ImageOps.colorize(im.convert('L'),'#151326',['#ff9361','#a998f0','#6cc6ba','#fa8c9b','#8cb9f5'][sum(p.parent.name.encode())%5])
 def wrapper():
     return frame_of(shell)
+normal_window=prefs.get('window')
 def trim_frame(event=None):
-    if event is None or event.widget is shell:drop_caption(wrapper())
+    global normal_window
+    if event is None or event.widget is shell:
+        drop_caption(wrapper())
+        if shell.state()=='normal' and shell.winfo_viewable() and not shell.attributes('-fullscreen'):
+            normal_window=[shell.winfo_width(),shell.winfo_height(),shell.winfo_x(),shell.winfo_y()]
 def zoom():
     if shell.attributes('-fullscreen'):shell.attributes('-fullscreen',False)
     else:shell.state('normal' if user.IsZoomed(wrapper()) else 'zoomed')
@@ -943,7 +1020,8 @@ class Desk:
         self.targets=[];self.foot=[];self.hot=None;self.dragging=None;self.job=None
         self.c=tk.Canvas(shell,bg=INK,highlightthickness=0)
         self.c.pack(expand=True,fill='both')
-        self.moving=None
+        self.moving=None;self.spent=False;self.grab=None;self.lift=None;self.earlier=None;self.stuck=None;self.tilehits=[]
+        self.album_order=prefs.get('albums','추가 순');self.listed=None
         self.c.bind('<Double-Button-1>',self.double)
         self.c.bind('<Leave>',lambda e:self.hide_hint())
         self.tip_job=None;self.tipkey=None
@@ -970,6 +1048,10 @@ class Desk:
         shell.bind('<Control-f>',lambda e:self.focus_search())
         shell.bind('<space>',lambda e:None if e.widget==self.box else self.toggle())
         shell.bind('<Control-Right>',lambda e:self.step(1));shell.bind('<Control-Left>',lambda e:self.step(-1))
+        shell.bind('<Control-Up>',lambda e:self.nudge(5));shell.bind('<Control-Down>',lambda e:self.nudge(-5))
+        for key,fn in (('Left',lambda:self.skip(-10)),('Right',lambda:self.skip(10)),('Up',lambda:self.move_page(-1)),('Down',lambda:self.move_page(1)),
+                       ('Prior',lambda:self.move_page(-1,True)),('Next',lambda:self.move_page(1,True)),('Home',lambda:self.move_page(-10**6)),('End',lambda:self.move_page(10**6))):
+            shell.bind(f'<{key}>',lambda e,fn=fn:fn() if self.output_popup is None and e.widget!=self.box else None)
         shell.bind('<F11>',lambda e:shell.attributes('-fullscreen',not shell.attributes('-fullscreen')))
         shell.bind('<Escape>',lambda e:shell.attributes('-fullscreen',False))
         self.last=None;self.lastfoot=None;self.bar=None;self.scrollmax=0
@@ -987,10 +1069,22 @@ class Desk:
         if not q:self.back();return
         if self.page!='검색':self.save_view()
         self.query=q;self.page='검색';self.group=None;self.scroll=0;self.request(100)
+    def nudge(self,d):
+        if actual_bits or volumeSlider['state']=='disabled':self.notify('고정 출력에서는 재생을 일시 정지하세요');return
+        v=max(0,min(100,round(volumeSlider.get())+d));volumeSlider.set(v);volume(v);self.footer()
+    def skip(self,seconds):
+        if index>=0 and duration>0:dll.seek(max(0,min(duration,dll.get(0)+seconds)));self.footer()
+    def line(self):return 270 if self.page=='앨범' and not self.group else 64
+    def move_page(self,rows,page=False):
+        if page:rows*=max(1,(self.bar-232)//self.line())
+        self.scroll=max(0,min(self.scrollmax,self.scroll+rows*self.line()));self.request()
     def wheel(self,e):
+        if self.bar is not None and e.y>=self.bar and e.x>=self.w-300 and e.widget is self.c:
+            if not actual_bits and volumeSlider['state']!='disabled':self.nudge(round(e.delta/60))
+            return
         if self.page=='사운드' and self.module=='파라메트릭 EQ' and self.hit(e.x,e.y)=='graph':
             self.eq_change(q=round(max(.05,min(100,bands[self.band_id][2]*1.1**(e.delta/120))),3));return
-        self.scroll=max(0,min(self.scrollmax,self.scroll-int(e.delta/120)*(270 if self.page=='앨범' else 128)));self.request()
+        self.scroll=max(0,min(self.scrollmax,self.scroll-int(e.delta/120)*(270 if self.line()>64 else 128)));self.request()
     def nav(self,page,group=None):
         if self.page!=page or group!=self.group:self.save_view()
         self.c.focus_set()
@@ -1007,7 +1101,7 @@ class Desk:
     def double(self,e):
         if e.y<80 and not self.hit(e.x,e.y):
             self.moving=None;zoom()
-        else:self.click(e)
+        elif not self.spent:self.click(e)   # the second half of a double click must not undo the first
     def hide_hint(self):
         if self.tip_job:shell.after_cancel(self.tip_job)
         self.tip_job=None;self.tipkey=None;self.c.delete('tip');self.c.delete('chrome');self.c.delete('hover');self.hot=None
@@ -1022,7 +1116,11 @@ class Desk:
                 for xx,name in [(426,'남은 곡 섞기'),(382,repeat.get()),(338,'대기열  Ctrl+Q'),(266,'사운드 스튜디오')]:
                     if abs(x-self.w+xx)<20:text=name
                 if self.w-236<=x<self.w:text='출력 장치 선택'
+                if 218<=x<284 and 12<=y and index>=0:text='이 곡의 앨범'
             elif abs(x-self.w+218)<18:text='음소거 전환  Ctrl+M'
+            elif self.w-193<=x<self.w-60:text='볼륨  휠 · Ctrl+↑↓'
+            elif 218<=x<284 and index>=0:text='이 곡의 앨범'
+            elif duration>0 and self.seekbox[0]<=x<=sum(self.seekbox) and 58<=y<86:text=stamp((x-self.seekbox[0])/self.seekbox[1]*duration)
             elif abs(x-self.w+266)<18:text='동기화 가사'
         elif y<0 and self.width+self.x-50<=x<self.width+self.x and any(yy<=e.y<yy+58 for yy,p,i in self.rowhits):text='곡 메뉴  ·  우클릭'
         elif y<0 and self.width+self.x-50<=x<self.width+self.x and any(yy<=e.y<yy+52 for yy,name in self.listhits):text='목록 메뉴  ·  우클릭'
@@ -1037,7 +1135,7 @@ class Desk:
             a,b,c,d=self.c.bbox(t)
             box=self.c.create_rectangle(a-10,b-6,c+10,d+6,fill='#34343e',outline='#4e4e58',tags='tip')
             self.c.tag_lower(box,t)
-        self.tip_job=shell.after(420,show) if text else None
+        self.tip_job=shell.after(1 if text[:1].isdigit() else 420,show) if text else None
     def hover(self,e):
         self.hint(e)
         self.c.delete('chrome')
@@ -1058,7 +1156,7 @@ class Desk:
                         break
     def click(self,e):
         if self.output_popup is not None:self.dismiss_outputs();return
-        self.hide_hint();self.c.focus_set();fn=self.hit(e.x,e.y)
+        self.hide_hint();self.c.focus_set();fn=self.hit(e.x,e.y);self.spent=False;self.grab=None
         if e.y<80 and not fn and not shell.attributes('-fullscreen'):
             self.moving=(e.x_root,e.y_root);return
         if fn==close:close();return
@@ -1069,8 +1167,43 @@ class Desk:
                     self.focus_band(j);self.dragging='graph';return
             self.drag_eq(e.x,e.y);self.dragging='graph';return
         if fn in ('vol','seek'):self.dragging=fn;self.motion(e)
-        elif fn:fn();self.request()
+        elif fn and self.page in ('대기열','목록 보기') and self.x<=e.x<self.x+self.width-94 and (row:=next((r for r in self.rowhits if r[0]<=e.y<r[0]+58),None)):
+            self.grab=(*row,e.y,fn)   # plays when released, moves the track when dragged
+        elif fn:self.run(fn,e)
+    def place(self):
+        return self.page,self.group and self.group[0],index,dll.get(1),self.output_popup is None
+    def run(self,fn,e):
+        was=self.place();fn();self.request()
+        self.spent=80<=e.y<self.bar and e.x>=self.side and self.place()!=was
+    def drag_row(self,e):
+        """Carry a track of the queue or a playlist to another place."""
+        yy,p,i,y0,fn=self.grab
+        if self.lift is None:
+            if abs(e.y-y0)<7:return
+            self.hide_hint();self.c.configure(cursor='sb_v_double_arrow')
+            row=self.background.crop((self.x+1,yy+1,self.x+self.width-1,yy+57));card=Image.new('RGBA',(self.width,58),EDGE)
+            card.paste(ImageChops.lighter(row,Image.new('RGB',row.size,CARD)),(1,1),rounded_mask(*row.size,10));card.putalpha(rounded_mask(self.width,58,11))
+            self.carried=ImageTk.PhotoImage(card)
+            self.lift_job=shell.after(1,self.drift)
+        self.lift=(e.y,e.y-y0);self.show_lift()
+    def landing(self):
+        first,_,i=self.rowhits[0];size=len(songs) if self.page=='대기열' else len(self.listed[2])
+        return max(0,min(size,i+round((self.lift[0]-first)/64)))
+    def show_lift(self):
+        self.c.delete('lift')
+        if self.lift is None or not self.rowhits:return
+        first,_,i=self.rowhits[0];y=max(first-4,min(self.bar-3,first+(self.landing()-i)*64-3))
+        self.c.create_image(self.x+8,self.lift[0]-29,image=self.carried,anchor='nw',tags='lift')
+        self.c.create_rectangle(self.x,y,self.x+self.width,y+3,fill=CORAL,outline='',tags='lift')
+    def drift(self):
+        """Scroll while a track is held near the upper or lower edge."""
+        if self.lift is None:return
+        d=-64 if self.lift[0]<190 else 64 if self.lift[0]>self.bar-36 else 0
+        if d and 0<=self.scroll+d<=self.scrollmax+63:
+            self.scroll=max(0,min(self.scrollmax,self.scroll+d));self.render();self.show_lift()
+        self.lift_job=shell.after(110,self.drift)
     def motion(self,e):
+        if self.grab:self.drag_row(e);return
         if self.moving:
             x,y=self.moving
             if abs(e.x_root-x)+abs(e.y_root-y)>=4:
@@ -1089,6 +1222,13 @@ class Desk:
             self.footer()
     def drop(self,e):
         self.moving=None
+        if self.grab:
+            yy,p,i,y0,fn=self.grab;self.grab=None
+            if self.lift is None:self.run(fn,e);return
+            j=self.landing() if self.rowhits else i;self.lift=None;shell.after_cancel(self.lift_job);self.c.delete('lift');self.c.configure(cursor='')
+            j-=j>i
+            if j!=i:self.reorder(p,i,j)
+            return
         if self.dragging=='seek' and duration>0:dll.seek(self.preview*duration)
         self.dragging=None
     def notify(self,msg):
@@ -1134,12 +1274,12 @@ class Desk:
         if self.order=='아티스트':return sorted(ps,key=lambda p:((tags(p)[1] or '힣').casefold(),p.name.casefold()))
         if self.order=='앨범':return sorted(ps,key=lambda p:((tags(p)[2] or p.parent.name).casefold(),p.name.casefold()))
         return ps
-    def popup(self,items,px,py,title=''):
+    def popup(self,items,px,py,title='',raw=0):
         self.dismiss_outputs();self.hide_hint()
-        self.menu_items=[(tr(str(label)),fn) for label,fn in items if label]
+        self.menu_items=[(str(label) if raw else tr(str(label)),fn) for label,fn in items if label]
         if not self.menu_items:return
         self.menu_title=tr(title)
-        menu_icons={tr(key):icon for key,icon in [('지금 재생',0xe768),('다음에 재생',0xe893),('대기열 끝에 추가',0xe710),('즐겨찾기에 추가',0xeb51),('즐겨찾기 해제',0xeb52),('파일 경로 복사',0xe8c8),('위로 이동',0xe74a),('아래로 이동',0xe74b),('대기열에서 빼기',0xe738),('이름 바꾸기',0xe8ac),('재생목록 삭제',0xe74d),('음악 파일 선택',0xe8d6),('폴더 추가',0xe710),('폴더 자동 수집',0xe72c)]}
+        menu_icons={tr(key):icon for key,icon in [('지금 재생',0xe768),('다음에 재생',0xe893),('대기열 끝에 추가',0xe710),('즐겨찾기에 추가',0xeb51),('즐겨찾기 해제',0xeb52),('파일 경로 복사',0xe8c8),('위로 이동',0xe74a),('아래로 이동',0xe74b),('대기열에서 빼기',0xe738),('이름 바꾸기',0xe8ac),('재생목록 삭제',0xe74d),('음악 파일 선택',0xe8d6),('폴더 추가',0xe710),('폴더 자동 수집',0xe72c),('자동 수집 폴더',0xed25),('일시 정지',0xe769),('전체 재생',0xe768),('재생목록에 추가',0xe142),('새 재생목록',0xe710),('재생목록에서 빼기',0xe738),('라이브러리에서 빼기',0xe738),('이 곡의 앨범',0xe93c),('이 아티스트의 곡',0xe77b),('목록 저장',0xe74e),('이전 대기열로 되돌리기',0xe7a7),('대기열 비우기',0xe74d)]}
         is_filter=title=='필터'
         self.menu_active=next((i for i,(label,fn) in enumerate(self.menu_items) if label.strip().startswith('✓')),0)
         self.menu_count=min(len(self.menu_items),max(3,min(10,(self.h-142)//42)))
@@ -1172,8 +1312,8 @@ class Desk:
                     self.d.line([(22+a,y+20+b) for a,b in coords[i]],fill=CORAL if selected else GREY,width=2)
                     indent=62
                 else:
-                    if name in menu_icons:
-                        self.ico(30,y+20,menu_icons[name],16,CORAL if i==self.menu_active else GREY)
+                    if name in menu_icons or raw:
+                        self.ico(30,y+20,menu_icons.get(name,raw),16,CORAL if i==self.menu_active else GREY)
                         indent=54
                 self.txt(indent,y+19,name,14,CORAL if selected else WHT,selected,width-indent-34,raw=True)
                 if keys:self.txt(width-20-round(font(12,False,False,False).getlength(keys.strip())),y+20,keys.strip(),12,GREY,raw=True)
@@ -1206,9 +1346,12 @@ class Desk:
         paint();popup.focus_set()
 
     def order_menu(self):
+        albums=self.page=='앨범';now=self.album_order if albums else self.order
         def change(name):
-            self.order=name;self.scroll=0;self.request()
-        self.popup([(('✓   ' if n==self.order else '     ')+n,lambda n=n:change(n)) for n in ('추가 순','곡 제목','아티스트','앨범')],shell.winfo_rootx()+self.x+self.width-256,shell.winfo_rooty()+120)
+            if albums:self.album_order=name
+            else:self.order=name
+            self.scroll=0;self.request()
+        self.popup([(('✓   ' if n==now else '     ')+n,lambda n=n:change(n)) for n in (('추가 순','앨범','아티스트') if albums else ('추가 순','곡 제목','아티스트','앨범'))],shell.winfo_rootx()+self.x+self.width-(101 if albums else 256),shell.winfo_rooty()+120)
     def right(self,e):
         if self.output_popup is not None:self.dismiss_outputs();return
         for yy,p,i in self.rowhits:
@@ -1217,33 +1360,132 @@ class Desk:
         for yy,name in self.listhits:
             if self.x<=e.x<self.x+self.width and yy<=e.y<yy+52:
                 self.list_menu(name);return
+        for left,top,right,bottom,name,ps in self.tilehits:
+            if left<=e.x<right and top<=e.y<bottom:
+                self.track_menu(ps,-1) if isinstance(ps,Path) else self.group_menu(name,ps,True)
+                return
+    def group_menu(self,name,ps,play=False):
+        """Menu for a whole album, artist or playlist."""
+        self.popup([('전체 재생' if play else '',lambda:self.start(ps[0],ps))]+self.group_items(ps),*shell.winfo_pointerxy(),name)
+    def group_items(self,ps):
+        return [('다음에 재생',lambda:self.enqueue(ps,True)),('대기열 끝에 추가',lambda:self.enqueue(ps,False)),('재생목록에 추가',lambda:self.add_to_list(ps))]
+    def queue_menu(self):
+        self.popup([('목록 저장      Ctrl+S' if songs else '',save_list),('이전 대기열로 되돌리기' if self.earlier else '',self.undo_queue),('대기열 비우기' if len(songs)>(index>=0) else '',self.clear_queue)],shell.winfo_rootx()+self.x+self.width-260,shell.winfo_rooty()+120)
+    def keep(self):
+        """Remember the queue before it is replaced, so that it can come back."""
+        if songs:self.earlier=(songs[:],index,dll.get(0) if index>=0 else 0,bool(dll.get(1)))
+    def undo_queue(self):
+        global index
+        old,i,at,played=self.earlier;p=songs[index] if 0<=index<len(songs) else None
+        self.earlier=None;self.keep()
+        if p is not None and 0<=i<len(old) and old[i]==p:songs[:]=old;index=i   # the same track plays on
+        else:
+            dll.set(7,0);dll.unqueue();songs[:]=old;index=-1
+            if 0<=i<len(old) and playable(old[i]):
+                choose(i,False)
+                if index==i:
+                    dll.seek(at)
+                    if played:play()
+        self.changed();self.notify('이전 대기열로 되돌렸습니다')
+    def clear_queue(self):
+        global index
+        self.keep();songs[:]=[songs[index]] if 0<=index<len(songs) else []
+        index=0 if songs else -1
+        self.scroll=0;self.changed();self.notify('현재 곡만 남기고 비웠습니다' if songs else '대기열을 비웠습니다')
+    def list_paths(self,name):
+        """Tracks of a saved playlist as they are now."""
+        if self.listed is None or self.listed[:2]!=(name,db.total_changes):
+            found=db.execute('SELECT items FROM lists WHERE name=?',(name,)).fetchone()
+            self.listed=(name,db.total_changes,list(map(Path,json.loads(found[0]))) if found else [])
+        return self.listed[2][:]
+    def add_to_list(self,ps):
+        def put(name):
+            old=self.list_paths(name);known=set(old);new=[p for p in dict.fromkeys(ps) if p not in known]
+            if new:persist(name,old+new);lists()
+            self.notify(f'재생목록에 {len(new)}곡을 추가했습니다' if new else '이미 재생목록에 있습니다')
+        def parse(value):
+            name=list_name(value)
+            if db.execute('SELECT 1 FROM lists WHERE name=?',(name,)).fetchone():raise Refused('같은 이름의 재생목록이 이미 있습니다')
+            return name
+        names=[n for n, in db.execute("SELECT name FROM lists WHERE name!='@queue' ORDER BY name")]
+        self.popup([(tr('새 재생목록'),lambda:prompt(tr('새 재생목록'),tr('목록 이름'),'',parse,put,'저장'))]+[(n,lambda n=n:put(n)) for n in names],*shell.winfo_pointerxy(),'재생목록에 추가',raw=0xe142)
+    def reorder(self,p,i,j):
+        """Move a track from place i to place j, in the queue or in the open playlist."""
+        global index
+        items=songs if self.page=='대기열' else self.list_paths(self.group[0])
+        if not (0<=i<len(items) and 0<=j<len(items)) or items[i]!=p:return
+        items.insert(j,items.pop(i))
+        if items is not songs:persist(self.group[0],items);self.request();return
+        if index==i:index=j
+        elif i<index<=j:index-=1
+        elif j<=index<i:index+=1
+        self.changed()
+    def drop_from_list(self,p,i):
+        items=self.list_paths(self.group[0])
+        if i<len(items) and items[i]==p:
+            items.pop(i);persist(self.group[0],items);self.notify('재생목록에서 뺐습니다')
+    def open_album(self,p):
+        key=album_of(p);ps=[q for q in reversed(self.database) if album_of(q)==key]
+        if ps:self.nav('앨범',(key[0],ps))
+        else:self.notify('라이브러리에 없는 곡입니다')
+    def open_artist(self,p):
+        name=tags(p)[1];ps=[q for q in self.database if tags(q)[1]==name]
+        if ps:self.nav('아티스트',(name,ps))
+        else:self.notify('라이브러리에 없는 곡입니다')
+    def forget(self,ps):
+        """Take tracks out of the library. The music files are never touched."""
+        db.executemany('DELETE FROM tracks WHERE path=?',[(str(p),) for p in ps]);db.commit()
+        favorites.difference_update(ps);self.notify(f'라이브러리에서 {len(ps)}곡을 뺐습니다')
+    def tidy(self):
+        here=lru_cache(None)(lambda drive:Path(drive).exists())   # an unplugged drive does not make its music missing
+        gone=[p for p in self.database if here(p.anchor) and not p.is_file()]
+        if not gone:self.notify('사라진 파일이 없습니다')
+        elif confirm('사라진 파일 정리',tr('파일을 찾을 수 없는 {}곡을 라이브러리에서 뺄까요?\n이 곡들의 즐겨찾기와 재생 횟수도 지워집니다.').replace('{}',f'{len(gone):,}'),True):self.forget(gone)
+    def watched(self):
+        def stop(folder):
+            if confirm('자동 수집 중지',tr('“{}” 폴더에서 새 곡을 더 이상 찾지 않을까요?\n이미 추가한 곡은 그대로 남습니다.').replace('{}',folder)) and folder in watchdirs:
+                watchdirs.remove(folder);save_settings();self.notify('자동 수집을 멈췄습니다')
+        self.popup([(f,lambda f=f:stop(f)) for f in watchdirs],shell.winfo_rootx()+self.w-256,shell.winfo_rooty()+62,'자동 수집 폴더',raw=0xed25)
     def track_menu(self,p,i):
+        now='일시 정지' if 0<=index<len(songs) and songs[index]==p and dll.get(1) and (self.page!='대기열' or i==index) else '지금 재생'
         if self.page=='대기열':
             if i>=len(songs) or songs[i]!=p:return
-            items=[('지금 재생',lambda:choose(i))]
+            items=[(now,lambda:self.play_at(i))]
             if i>0:items.append(('위로 이동',lambda:self.edit(i,-1)))
             if i+1<len(songs):items.append(('아래로 이동',lambda:self.edit(i,1)))
             if i!=index:items.append(('대기열에서 빼기',lambda:self.edit(i,0)))
-        else:
-            items=[('지금 재생',lambda:self.play_one(p)),('다음에 재생',lambda:self.enqueue(p,True)),('대기열 끝에 추가',lambda:self.enqueue(p,False))]
-        items.extend([('',None),('즐겨찾기 해제' if p in favorites else '즐겨찾기에 추가',lambda:self.like(p)),('파일 경로 복사',lambda:self.copy_path(p))])
+            items.append(('재생목록에 추가',lambda:self.add_to_list([p])))
+        elif not p.is_file():items=[('라이브러리에서 빼기' if p in self.database else '',lambda:self.forget([p]))]
+        else:items=[(now,lambda:self.play_one(p))]+self.group_items([p])
+        if self.page=='목록 보기':items.append(('재생목록에서 빼기',lambda:self.drop_from_list(p,i)))
+        if self.page!='앨범':items.append(('이 곡의 앨범',lambda:self.open_album(p)))
+        if self.page!='아티스트' and tags(p)[1]:items.append(('이 아티스트의 곡',lambda:self.open_artist(p)))
+        items.extend([('즐겨찾기 해제' if p in favorites else '즐겨찾기에 추가',lambda:self.like(p)),('파일 경로 복사',lambda:self.copy_path(p))])
         self.popup(items,*shell.winfo_pointerxy(),p.stem)
     def copy_path(self,p):
         shell.clipboard_clear();shell.clipboard_append(str(p));self.notify('클립보드에 복사했습니다')
     def changed(self):
         persist();refresh();queue();self.request()
     def enqueue(self,p,soon):
-        if not p.is_file():self.notify('파일을 찾을 수 없습니다');return
-        songs.insert(index+1 if soon else len(songs),p)
-        self.changed();self.notify('다음 곡으로 추가했습니다' if soon else '대기열 끝에 추가했습니다')
+        """Add one track, or a list of them, to the queue."""
+        ps=[q for q in (p if isinstance(p,list) else [p]) if q.is_file()]
+        if not ps:self.notify('파일을 찾을 수 없습니다');return
+        at=index+1 if soon else len(songs);songs[at:at]=ps
+        self.changed();self.notify(f'{len(ps)}곡을 대기열에 추가했습니다' if len(ps)>1 else '다음 곡으로 추가했습니다' if soon else '대기열 끝에 추가했습니다')
+    def play_at(self,i):
+        if i==index:self.toggle();return
+        if not songs[i].is_file():self.notify('파일을 찾을 수 없습니다');return
+        choose(i);self.explain(songs[i])
+    def explain(self,p):
+        """Say why nothing plays after a track was chosen."""
+        if index<0:self.notify(status['text'] if direct.get() or not active or p.suffix.lower()=='.dsf' else title['text'])
     def play_one(self,p):
         if not p.is_file():self.notify('파일을 찾을 수 없습니다');return
         if index>=0 and songs[index]==p:self.toggle();return
         if p in songs:i=songs.index(p)
         else:
             i=index+1;songs.insert(i,p);persist()
-        choose(i)
-        if index<0:self.notify(status['text'] if direct.get() or p.suffix.lower()=='.dsf' else title['text'])
+        choose(i);self.explain(p)
     def edit(self,i,direction):
         global index
         j=i+direction
@@ -1253,7 +1495,7 @@ class Desk:
             if index==j:index=i
             elif index==i:index=j
         elif i!=index:
-            songs.pop(i)
+            self.keep();songs.pop(i)
             if i<index:index-=1
             self.notify('대기열에서만 제거했습니다')
         self.changed()
@@ -1264,27 +1506,42 @@ class Desk:
         if value:self.restore_volume=value
         target=0 if value else self.restore_volume
         volumeSlider.set(target);volume(target);self.footer()
-    def step(self,n):
+    def step(self,n,auto=False,at=None):
+        """Next or previous track. Tracks that cannot be played are passed over."""
         if not songs:return
-        i=index+n
-        if repeat.current()==2:i%=len(songs)
-        if 0<=i<len(songs):choose(i)
+        start=index;i=index if at is None else at;passed=0
+        for _ in range(min(len(songs),300)):
+            i+=n
+            if repeat.current()==2:i%=len(songs)
+            if not 0<=i<len(songs):break
+            if direct.get() and not auto:choose(i);self.explain(songs[i]);return
+            if playable(songs[i]):
+                choose(i)
+                if index<0 and not active:self.explain(songs[i]);return
+                if index==i:
+                    if passed:self.notify(f'재생할 수 없는 {passed}곡을 건너뛰었습니다')
+                    return
+            passed+=1
+        if index<0<=start:choose(start,False)
+        if auto:self.stuck=(index,len(songs))
+        if passed:self.notify('재생할 수 있는 곡이 없습니다')
         elif n<0 and index==0:dll.seek(0)
-        else:self.notify('대기열의 마지막 곡입니다')
+        elif not auto:self.notify('대기열의 마지막 곡입니다')
 
     def toggle(self):
         if index<0 and not songs and self.database:self.start(self.database[0],self.database)
         elif not songs:self.importer(False)
         else:go.invoke()
     def import_menu(self):
-        self.popup([('음악 파일 선택      Ctrl+O',lambda:self.importer(False)),('폴더 추가      Ctrl+Shift+O',lambda:self.importer(True)),('폴더 자동 수집',self.autowatch)],shell.winfo_rootx()+self.w-256,shell.winfo_rooty()+62)
+        self.popup([('음악 파일 선택      Ctrl+O',lambda:self.importer(False)),('폴더 추가      Ctrl+Shift+O',lambda:self.importer(True)),('폴더 자동 수집',self.autowatch),('자동 수집 폴더' if watchdirs else '',self.watched)],shell.winfo_rootx()+self.w-256,shell.winfo_rooty()+62)
     def importer(self,folder):
         if add(folder):self.nav('홈')
     def start(self,p,paths):
+        global index
         if p not in paths:return
         if paths!=songs:
-            dll.set(7,0);dll.unqueue();songs[:]=paths;persist()
-        choose(songs.index(p))
+            self.keep();dll.set(7,0);dll.unqueue();songs[:]=paths;persist();index=-1
+        self.step(1,at=songs.index(p)-1)
     def credits(self):
         reader(tr('라이선스'),Path(__file__).with_name('Credits.txt').read_text(encoding='utf-8'),84,26)
     def config(self):
@@ -1293,6 +1550,9 @@ class Desk:
     def poll(self):
         state=(index,dll.get(1),title['text'],len(songs),len(favorites),db.total_changes,bypass,wet,loadedIR,active,actual_bits,device.get(),status['text'],repeat.get(),tuple(remote),self.page=='사운드' and self.module=='원격 제어' and (TAILSCALE/'tailscale.exe').is_file())
         if state!=self.last:
+            if self.last is None or self.last[0]!=index or self.last[2]!=title['text']:
+                p=songs[index] if 0<=index<len(songs) else None;row=track_row(p) if p else None
+                shell.title(f'{row[1]} · {row[2]} · LUMA' if p else 'LUMA');save_settings()
             self.last=state;self.request()
         f=(int(dll.get(0)*5),dll.get(1),volumeSlider.get(),index,repeat.get(),len(favorites))
         if self.lastfoot!=f and self.bar is not None and not self.dragging:
@@ -1361,7 +1621,7 @@ class Desk:
         self.job=None;self.hot=None;self.c.delete('hover');self.hide_hint()
         self.w=max(960,self.c.winfo_width());self.h=max(610,self.c.winfo_height())
         w=self.w;h=self.h-96;self.bar=h
-        self.rowhits=[];self.listhits=[];self.targets=[];self.areas=self.targets;self.off=0
+        self.rowhits=[];self.listhits=[];self.tilehits=[];self.targets=[];self.areas=self.targets;self.off=0
         self.begin(w,h,INK)
         side=202 if w>1100 else 176
         self.side=side
@@ -1424,22 +1684,24 @@ class Desk:
         elif self.page=='재생목록':self.playlists(x,y,width,h)
         else:
             paths=self.database
-            if self.group:paths=self.group[1]
+            listed=self.page=='목록 보기'
+            if listed:paths=self.list_paths(self.group[0])
+            elif self.group:paths=self.group[1]
             elif self.page=='검색':paths=self.results()
             elif self.page=='최근 재생':paths=self.recent()
             elif self.page=='즐겨찾기':paths=[p for p in paths if p in favorites]
             elif self.page=='대기열':paths=songs[:]
             sortable=self.page in ('검색','모든 곡','즐겨찾기')
             if sortable:paths=self.ordered(paths)
-            listed=self.page=='목록 보기'
-            right=x+width-(121*listed if not paths else 276 if sortable or listed else 280 if self.page=='대기열' else 143)
+            waiting=self.page=='대기열'
+            right=x+width-(121*(listed or waiting) if not paths else 276 if sortable or self.group else 280 if waiting else 143)
             self.heading(x,y,self.group[0] if self.group else self.page,right,f'{len(paths):,}곡',raw=bool(self.group))
             if listed:self.pill(x+width-(276 if paths else 121),y+1,121,'목록 관리',lambda:self.list_menu(self.group[0]),more=True)
+            elif self.group and paths:self.pill(x+width-276,y+1,121,'더 보기',lambda:self.group_menu(self.group[0],self.group[1]),more=True)
+            if waiting and (paths or self.earlier):self.pill(x+width-(280 if paths else 125),y+1,125,'대기열 관리',self.queue_menu,more=True)
             if paths:
                 if sortable:self.pill(x+width-276,y+1,121,self.order,self.order_menu,more=True)
-                if self.page=='대기열':
-                    self.pill(x+width-280,y+1,125,'목록 저장',save_list)
-                    self.pill(x+width-143,y+1,143,'현재 곡 찾기',self.locate,True)
+                if waiting:self.pill(x+width-143,y+1,143,'현재 곡 찾기',self.locate,True)
                 else:self.pill(x+width-143,y+1,143,'전체 재생',lambda:self.start(paths[0],paths),True,0xe768)
                 self.txt(x+69,y+56,'제목 / 아티스트',12,GREY,True)
                 self.txt(x+width//2,y+56,'앨범',12,GREY,True)
@@ -1455,6 +1717,7 @@ class Desk:
         self.mainpic=ImageTk.PhotoImage(self.im);self.c.delete('base')
         self.c.create_image(0,0,image=self.mainpic,anchor='nw',tags='base')
         self.footer()
+        if self.lift is not None:self.show_lift()
     def recent(self):
         return [Path(p) for p, in db.execute('SELECT path FROM tracks WHERE last>0 ORDER BY last DESC LIMIT 300')]
     def show_remote(self):
@@ -1482,6 +1745,16 @@ class Desk:
         self.tile_start=max(0,self.tile_start+d);self.request()
     def activity(self,mode):
         self.activity_mode=mode;self.tile_start=0;save_settings();self.request()
+    def grouped(self):
+        """Albums and artists of the library, worked out again only when it changed."""
+        if not self.collections or self.collections[0]!=self.db_version:
+            groups={};artists={}
+            for p in self.database:
+                t,ar,al,genre,yr=tags(p)
+                groups.setdefault((al or p.parent.name,p.parent),[]).append(p)
+                if ar:artists.setdefault(ar,[]).append(p)
+            self.collections=(self.db_version,groups,artists)
+        return self.collections[1:]
     def home(self,x,y,w,h):
         import math
         self.heading(x,y,'홈',x+w-132)
@@ -1500,14 +1773,7 @@ class Desk:
                 self.action(x+w-82,top,82,52,lambda name=name:self.arrange(name,0))
             self.txt(x,y+70+len(self.widgets)*60+16,'화살표로 순서를 바꾸고 스위치로 표시 여부를 정하세요. 바로 저장됩니다.',13,GREY)
             return
-        if not self.collections or self.collections[0]!=self.db_version:
-            groups={};artists={}
-            for p in self.database:
-                t,ar,al,genre,yr=tags(p)
-                groups.setdefault((al or p.parent.name,p.parent),[]).append(p)
-                if ar:artists.setdefault(ar,[]).append(p)
-            self.collections=(self.db_version,groups,artists)
-        _,groups,artists=self.collections
+        groups,artists=self.grouped()
         recent=self.recent()
         visible=[n for n in self.widgets if n not in self.hidden]
         if not visible:
@@ -1564,6 +1830,7 @@ class Desk:
                             fn=lambda name=label,ps=ps:self.nav('앨범',(name,list(reversed(ps))))
                         else:
                             p=item;label=tags(p)[0] or p.stem;fn=lambda p=p:self.play_one(p)
+                        yy=start+ty-self.scroll;self.tilehits.append((x+xx,max(start,yy),x+xx+n,min(h,yy+n+53),label,list(reversed(ps)) if added else p))
                         self.tile(xx,ty,n,p,label,tags(p)[1] or (f'{len(ps)}곡' if added else p.parent.name),bool(tags(p)[1]),fn,(lambda ps=ps:self.start(ps[-1],list(reversed(ps)))) if added else None,index>=0 and p==songs[index])
             elif name=='자주 듣는 곡':
                 self.txt(0,top+20,name,21,WHT,True)
@@ -1599,10 +1866,7 @@ class Desk:
         self.action(x,y,n,n+53,fn)
         if play:self.action(x+n-48,y+n-48,48,48,play)
     def artists(self,x,y,w,h):
-        groups={}
-        for p in self.database:
-            artist=tags(p)[1]
-            if artist:groups.setdefault(artist,[]).append(p)
+        _,groups=self.grouped()
         self.heading(x,y,'아티스트',x+w)
         if not groups:self.empty(x,y,'아티스트 태그가 있는 곡을 추가하면 여기에 표시됩니다.',lambda:self.importer(False))
         cols=max(3,w//196);height=90
@@ -1619,7 +1883,7 @@ class Desk:
     def autowatch(self):
         before=set(watchdirs);watch()
         if set(watchdirs)!=before:
-            folder=Path(watchdirs[-1]);songs.extend(p for p in folder.rglob('*') if p.suffix.lower() in extensions and p.is_file() and p not in self.database)
+            folder=Path(watchdirs[-1]);known=set(self.database);songs.extend(sorted(p for p in folder.rglob('*') if p.suffix.lower() in extensions and p.is_file() and p not in known))
             remember();refresh();queue()
             self.nav('앨범')
     def locate(self):
@@ -1647,7 +1911,7 @@ class Desk:
             self.txt(x+w-165,yy+28,p.suffix[1:].upper(),12,GREY,True)
             self.ico(x+w-72,yy+29,0xeb51 if p not in favorites else 0xeb52,17,CORAL if p in favorites else GREY)
             self.txt(x+w-25,yy+24,'•••',13,GREY,True,center=True)
-            self.action(x,yy,w-94,58,lambda p=p,i=i:choose(i) if self.page=='대기열' else self.start(p,paths) if not songs and self.page!='검색' else self.play_one(p))
+            self.action(x,yy,w-94,58,lambda p=p,i=i:self.play_at(i) if self.page=='대기열' else self.start(p,paths) if not songs and self.page!='검색' else self.play_one(p))
             self.action(x+w-94,yy,44,58,lambda p=p:self.like(p))
             self.action(x+w-50,yy,50,58,lambda p=p,i=i:self.track_menu(p,i))
         self.scrollmark(x+w,y,h)
@@ -1688,7 +1952,8 @@ class Desk:
         top+=80 if roomy else 74
         self.pill(x,top,135,'미니 플레이어',mini)
         self.pill(x+147,top,135,'라이브러리 백업',backup)
-        self.pill(x+294,top,135,'라이선스',self.credits)
+        self.pill(x+294,top,135,'사라진 파일 정리',self.tidy)
+        self.pill(x+441,top,135,'라이선스',self.credits)
     def pending(self):
         now=(output_ids[device.current()] if 0<=device.current()<len(output_ids) else None,exclusive.get(),auto.get(),multi.get())
         return active and not actual_bits and now!=(current_id,actual_ex,*used)
@@ -1804,11 +2069,12 @@ class Desk:
         items=[(('✓   ' if i==device.current() else '')+tr(n),lambda i=i:pick(i)) for i,n in enumerate(device['values'])]
         self.popup(items,shell.winfo_rootx()+self.x+20,shell.winfo_rooty()+235,'출력 장치 선택')
     def albums(self,x,y,w,h):
-        groups={}
-        for p in self.database:
-            name=tags(p)[2] or p.parent.name
-            groups.setdefault((name,p.parent),[]).append(p)
-        self.heading(x,y,'앨범',x+w)
+        groups,_=self.grouped()
+        if self.album_order!='추가 순':
+            by=(lambda g:g[0][0].casefold()) if self.album_order=='앨범' else lambda g:((tags(g[1][0])[1] or '힣').casefold(),g[0][0].casefold())
+            groups=dict(sorted(groups.items(),key=by))
+        self.heading(x,y,'앨범',x+w-137 if groups else x+w,f'{len(groups):,}장' if groups else '')
+        if groups:self.pill(x+w-121,y+1,121,self.album_order,self.order_menu,more=True)
         if not groups:self.empty(x,y,'음악을 추가하면 앨범이 여기에 나타납니다.',lambda:self.importer(True))
         y+=64
         cols=max(3,w//190);n=(w-18*(cols-1))//cols
@@ -1818,6 +2084,7 @@ class Desk:
             xx=x+(i%cols)*(n+18);yy=y+(i//cols-row)*step
             if yy<y:continue
             if yy>=h:break
+            self.tilehits.append((xx,yy,xx+n,min(h,yy+n+53),name,list(reversed(ps))))
             self.tile(xx,yy,n,ps[0],name,tags(ps[0])[1] or f'{len(ps)}곡',bool(tags(ps[0])[1]),lambda name=name,ps=ps:self.nav('앨범',(name,list(reversed(ps)))),lambda ps=ps:self.start(ps[-1],list(reversed(ps))),0<=index<len(songs) and songs[index] in ps)
         self.scrollmark(x+w,y,h)
     def playlists(self,x,y,w,h):
@@ -1836,7 +2103,7 @@ class Desk:
                 self.txt(x+w-25,yy+22,'•••',13,GREY,True,center=True);self.listhits.append((yy,name))
                 self.action(x+w-50,yy,50,52,lambda n=name:self.list_menu(n))
             else:self.ico(x+w-24,yy+26,0xe76c,14,GREY)
-        if not names:self.txt(x+2,y+154,'현재 대기열을 저장하면 여기에 나타납니다.',14,GREY,False,w)
+        if not names:self.txt(x+2,y+154,'현재 대기열을 저장하거나, 곡 메뉴의 재생목록에 추가를 누르세요.',14,GREY,False,w)
         self.scrollmark(x+w,y+70,h)
     def openlist(self,n,i):
         if i:
@@ -1848,6 +2115,7 @@ class Desk:
         if not found:return
         paths=list(map(Path,json.loads(found[0])))
         items=[('지금 재생',lambda:self.start(paths[0],paths))] if paths and self.page=='재생목록' else []
+        if paths:items+=self.group_items(paths)[:2]
         self.popup(items+[('이름 바꾸기',lambda:self.rename_list(name)),('재생목록 삭제',lambda:self.delete_list(name))],*shell.winfo_pointerxy(),name)
     def rename_list(self,name):
         def parse(value):
@@ -2030,7 +2298,7 @@ class Desk:
             self.remote_page(x,y,w)
     def remote_page(self,x,y,w):
         self.section(x,y+15,'휴대폰 리모컨')
-        self.txt(x,y+45,'휴대폰 브라우저에서 이 PC의 음악을 조작합니다.',14,GREY,False,w-250)
+        self.txt(x,y+45,'휴대폰 브라우저에서 이 PC의 음악을 조작하거나 바로 듣습니다.',14,GREY,False,w-250)
         xx=x+w
         for kind,label in (('tailscale','Tailscale'),('wifi','같은 Wi-Fi')):
             wide=round(font(14,True,any(ord(c)>255 for c in tr(label)),False).getlength(tr(label)));xx-=wide;on=self.link==kind
@@ -2232,7 +2500,7 @@ class Desk:
         if repeat.current()==1:self.txt(w-369,21,'1',10,CORAL)
         self.d.line((195,18,195,78),fill='#3b3b44')
         self.pic(thumb(p,66) if p else asset('sleeve.png'),218,15,66,66,6)
-        self.action(218,12,66,70,lambda:self.nav('홈'))
+        self.action(218,12,66,70,lambda:self.open_album(p) if p else self.nav('홈'))
         badge=102 if w>=1080 else 35
         left=w-494-badge
         self.rect(left,17,badge,34,PILL,17)
@@ -2305,8 +2573,9 @@ if test:
     (data/'selftest.log').write_text('PASS GUI, library, WASAPI, DSP views',encoding='utf-8')
 
 else:
-    connect();tick()
+    connect();resume();place_window()
     if not songs and desk.database:desk.nav('홈')
-    shell.update_idletasks();trim_frame();shell.deiconify()
-    if shell.winfo_screenheight()<880 or shell.winfo_screenwidth()<1280:shell.state('zoomed')
+    shell.update_idletasks();trim_frame();shell.deiconify();shell.update_idletasks();place_window()
+    if prefs.get('zoomed',shell.winfo_screenheight()<880 or shell.winfo_screenwidth()<1280):shell.state('zoomed')
+    media=bool(dll.mediaOpen(wrapper()));tick()
     shell.mainloop()

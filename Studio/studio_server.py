@@ -1,4 +1,5 @@
-import itertools, json, secrets, socket, subprocess, threading, time, webbrowser
+import itertools, json, os, re, secrets, socket, subprocess, threading, time, webbrowser
+from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from socketserver import TCPServer
 from pathlib import Path
@@ -20,7 +21,12 @@ answers = OrderedDict()
 SIZES = {'144','320','640'}
 SIMPLE = {'star','shuffle','back','forward','play','pause','prev','next','ab','toggle','repeat','mute'}
 ROWS = {'up','down','drop'}
-TRACKS = {'play_track','play_album','queue_next','queue_add'}
+TRACKS = {'play_track','play_album','queue_next','queue_add','like','unlike'}
+# An <audio> element cannot send the session code, so music is opened with a cookie of its own.
+ticket = secrets.token_urlsafe(24)
+AUDIO = {'.mp3':'audio/mpeg','.flac':'audio/flac','.wav':'audio/wav','.m4a':'audio/mp4','.aac':'audio/aac','.ogg':'audio/ogg',
+         '.aif':'audio/aiff','.aiff':'audio/aiff','.wma':'audio/x-ms-wma'}
+def is_id(value):return isinstance(value,str) and len(value)==12 and value.isascii() and value.isalnum()
 
 def ask(key,seconds=6):
     with ready:
@@ -51,18 +57,23 @@ def command(data,rev):
     if cmd=='seek' and number and 0<=value<=1:return cmd,float(value)
     if cmd=='volume' and number and 0<=value<=100:return cmd,float(value)
     if cmd in ROWS and type(value)==int and 0<=value<1500 and fresh:return cmd,value
-    if cmd in TRACKS and isinstance(value,str) and len(value)==12 and value.isalnum():return cmd,value
+    if cmd in TRACKS and is_id(value):return cmd,value
+    if cmd=='take' and isinstance(value,dict):
+        ids,index,pos=value.get('ids'),value.get('index'),value.get('pos')
+        if isinstance(ids,list) and 0<len(ids)<=1500 and all(map(is_id,ids)) and type(index)==int and 0<=index<len(ids) and type(pos) in (int,float) and 0<=pos<1e6:
+            return cmd,(tuple(ids),index,float(pos))
 
 class Handler(BaseHTTPRequestHandler):
     timeout = 15
     def log_message(self,*args): pass
 
-    def send(self, data, kind='application/json', code=200):
+    def send(self, data, kind='application/json', code=200, cookie=False):
         body = data if isinstance(data,bytes) else data.encode()
         self.send_response(code)
         self.send_header('Content-Type', kind if isinstance(data,bytes) else kind+'; charset=utf-8')
         self.send_header('Cache-Control','no-store')
         self.send_header('X-Frame-Options','DENY')
+        if cookie:self.send_header('Set-Cookie','luma='+ticket+'; Path=/stream; HttpOnly; SameSite=Strict')
         self.send_header('Content-Length',str(len(body)))
         self.end_headers()
         self.wfile.write(body)
@@ -74,7 +85,49 @@ class Handler(BaseHTTPRequestHandler):
     def signed(self):
         return secrets.compare_digest(self.headers.get('X-Luma','').encode(), (pin if self.server.remote else key).encode())
 
+    def stream(self):
+        """One music file as it is, whole or in the range the browser asks for."""
+        track=self.path[len('/stream/'):]
+        try: mine=SimpleCookie(self.headers.get('Cookie','')).get('luma')
+        except CookieError: mine=None
+        if not mine or not secrets.compare_digest(mine.value.encode(),ticket.encode()) or not is_id(track):
+            return self.send('{}',code=404)
+        name=ask(('file',track));f=None
+        try:
+            if name:f=open(name,'rb')
+        except OSError: pass
+        if not f:
+            forget(('file',track))
+            return self.send('{}',code=404)
+        with f:
+            size=os.fstat(f.fileno()).st_size;first,final,code=0,size-1,200
+            wanted=re.fullmatch(r'bytes=(\d{0,15})-(\d{0,15})',self.headers.get('Range','').strip())
+            if wanted and any(wanted.groups()):
+                a,b=wanted.groups();code=206
+                if a:first,final=int(a),min(int(b),size-1) if b else size-1
+                else:first=max(0,size-int(b))
+                if first>final:code=416
+            self.protocol_version='HTTP/1.1';self.close_connection=True
+            self.send_response(code)
+            self.send_header('Content-Type',AUDIO[Path(name).suffix.lower()])
+            self.send_header('Accept-Ranges','bytes')
+            self.send_header('Cache-Control','no-store')
+            self.send_header('X-Content-Type-Options','nosniff')
+            if code!=200:self.send_header('Content-Range',f'bytes */{size}' if code==416 else f'bytes {first}-{final}/{size}')
+            left=0 if code==416 else final-first+1
+            self.send_header('Content-Length',str(left));self.send_header('Connection','close')
+            self.end_headers()
+            self.connection.settimeout(600)   # a paused phone stops reading for a while
+            f.seek(first)
+            try:
+                while left>0 and self.server.socket.fileno()>=0:   # ends when the remote is turned off
+                    part=f.read(min(left,65536))
+                    if not part:break
+                    self.wfile.write(part);left-=len(part)
+            except OSError: pass
+
     def do_GET(self):
+        if self.server.remote and self.allowed() and self.path.startswith('/stream/'):return self.stream()
         if self.server.remote and self.allowed() and self.path!='/' and self.signed():
             part=self.path.strip('/').split('/')
             if part==['library']:
@@ -82,7 +135,7 @@ class Handler(BaseHTTPRequestHandler):
                 body=ask(job)
                 forget(job)
                 return self.send(body,code=200) if body else self.send('{}',code=503)
-            if len(part)==3 and part[0]=='art' and part[2] in SIZES and len(part[1])==12 and part[1].isalnum():
+            if len(part)==3 and part[0]=='art' and part[2] in SIZES and is_id(part[1]):
                 body=ask(tuple(part))
                 return self.send(body,'image/jpeg') if body else self.send('{}',code=404)
         if not self.allowed() or self.path!='/':
@@ -97,7 +150,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send('{}',code=403)
         try:
             size=int(self.headers['Content-Length'])
-            if not 0<size<=8192: raise ValueError
+            if not 0<size<=32768: raise ValueError
             data=json.loads(self.rfile.read(size))
             if not isinstance(data,dict): raise ValueError
         except (ValueError,TypeError):
@@ -114,7 +167,7 @@ class Handler(BaseHTTPRequestHandler):
                 state,last=data,now
                 result=[cmd for stamp,cmd in pending if now-stamp<4]
                 pending.clear()
-        self.send(json.dumps(result))
+        self.send(json.dumps(result),cookie=remote)
 
 HOME = [ip_network(n) for n in ('192.168.0.0/16','10.0.0.0/8','172.16.0.0/12')]
 def home_address():

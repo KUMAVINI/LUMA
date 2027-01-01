@@ -37,10 +37,10 @@ h1,h2,p{margin:0}h1{font-size:28px;font-weight:600}h2{font-size:18px;font-weight
 header{display:flex;align-items:center;gap:8px;padding:10px 12px 6px 20px}header .logo{flex:1}
 header .pill{min-height:36px;padding:0 14px;border-radius:18px;font-size:13px}.dot{width:10px;height:10px;border-radius:5px;background:var(--sub);flex:none}
 main{overflow:auto;overscroll-behavior:contain;padding:6px 20px 20px}
-#now{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;overflow:auto}
+#now{--rest:493px;display:flex;flex-direction:column;align-items:center;justify-content:center;justify-content:safe center;gap:14px;overflow:auto}#now.tied{--rest:549px}
 .art{background:var(--card) center/cover;border-radius:8px;flex:none;display:grid;place-items:center;color:var(--edge);overflow:hidden}
 .art img{width:100%;height:100%;object-fit:cover;display:block}
-#cover{width:min(100%,400px,max(150px,calc(100dvh - 448px)));aspect-ratio:1;border-radius:14px}#cover>svg{width:64px;height:64px}
+#cover{width:min(100%,400px,max(96px,calc(100dvh - var(--rest))));aspect-ratio:1;border-radius:14px}#cover>svg{width:64px;height:64px}
 #now>.wide{width:100%;max-width:440px}
 .name{display:flex;align-items:center;gap:6px}.name div{flex:1;min-width:0}.name h1{font-size:22px}.name .icon{margin-right:-12px}
 .slider{position:relative;height:30px;touch-action:pan-y;cursor:pointer;flex:1}
@@ -53,6 +53,7 @@ main{overflow:auto;overscroll-behavior:contain;padding:6px 20px 20px}
 #play{width:68px;height:68px;border-radius:34px;background:var(--text);color:var(--ink)}#play svg{width:30px;height:30px}
 .keys .icon{position:relative}.keys b{position:absolute;top:5px;right:6px;font-size:10px}
 .volume{display:flex;align-items:center;gap:8px;--fill:var(--text);margin-left:-12px}.volume span{min-width:42px;text-align:right}
+#out{min-height:40px;max-width:100%;font-size:14px}#out span{min-width:0}#out svg:last-child{width:12px;height:12px;color:var(--sub)}#out svg:first-child{color:var(--coral)}
 .off{opacity:.38;pointer-events:none}
 .note{padding:12px 16px;border-radius:12px;background:var(--card);color:var(--sub);font-size:13px;text-align:center}
 
@@ -71,7 +72,7 @@ nav button{flex:1;display:grid;justify-items:center;gap:3px;padding:7px 0 6px;fo
 
 dialog{border:1px solid #50505c;border-radius:16px;background:var(--card);color:var(--text);padding:0;width:min(100vw - 24px,420px);max-height:80dvh;margin:auto auto calc(12px + env(safe-area-inset-bottom))}
 dialog::backdrop{background:#0009}.top{display:flex;align-items:center;padding:6px 6px 6px 20px;border-bottom:1px solid var(--edge);margin:0 0 8px}.top h2{flex:1;font-size:17px;min-width:0}
-.menu{display:grid;padding:0 8px 10px}.menu button{display:flex;align-items:center;gap:16px;min-height:48px;padding:0 14px;border-radius:9px;text-align:left}.menu button:active{background:#373742}.menu svg{width:19px;height:19px;color:var(--sub)}
+.menu{display:grid;padding:0 8px 10px}.menu button{display:flex;align-items:center;gap:16px;min-height:48px;padding:0 14px;border-radius:9px;text-align:left}.menu button:active{background:#373742}.menu svg{width:19px;height:19px;color:var(--sub)}.menu .two{flex:1;min-width:0;padding:9px 0}.menu .two b,.menu .two span{display:block;font-weight:600}.menu .two span{font-weight:400}.menu .on,.menu .on svg{color:var(--coral)}
 .node{display:flex;gap:14px;align-items:center;padding:0 20px;min-height:54px;position:relative}.node:not(:last-child):before{content:"";position:absolute;left:37px;top:44px;height:22px;width:2px;background:#525361}
 .node>span{width:36px;height:36px;border-radius:12px;background:#373743;display:grid;place-items:center;color:var(--state)}.node>span svg{width:18px;height:18px}.node div{min-width:0}.node b{display:block;font-weight:600;overflow-wrap:anywhere}
 .switch{display:flex;align-items:center;justify-content:space-between;width:100%;min-height:50px;padding:0 20px;border-top:1px solid var(--edge);font-weight:600}.switch i{width:46px;height:24px;border-radius:12px;background:#484852;position:relative}.switch i:before{content:"";position:absolute;width:18px;height:18px;border-radius:9px;background:var(--text);top:3px;left:3px;transition:left .12s}.switch[aria-checked=true] i{background:var(--coral)}.switch[aria-checked=true] i:before{left:25px}
@@ -79,7 +80,7 @@ dialog::backdrop{background:#0009}.top{display:flex;align-items:center;padding:6
 body[data-tab=now] #toast{bottom:auto;top:calc(72px + env(safe-area-inset-top))}
 
 body:not([data-tab=now]) #now,body:not([data-tab=queue]) #queue,body:not([data-tab=library]) #library,body[data-tab=now] #mini{display:none}
-@media(max-height:620px){#now{gap:8px}#play{width:58px;height:58px}}
+@media(max-height:700px){#now{--rest:453px;gap:8px}#now.tied{--rest:503px}#play{width:58px;height:58px}}
 @media(min-width:860px){
 #app{grid-template:auto auto 1fr/minmax(340px,38%) 1fr}header{grid-column:1/3}
 body #now{display:flex!important;grid-area:2/1/4/2;border-right:1px solid var(--line)}nav{grid-area:2/2/3/3;background:none;border:0;padding:4px 20px;gap:8px;justify-content:flex-start}
@@ -112,6 +113,9 @@ nav button{flex:none;display:flex;align-items:center;min-height:44px;padding:0 1
 <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 4v16M5 13l7 7 7-7"/></symbol>
 <symbol id="i-wave" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16"/><path d="M4 14l4-5 4 6 3-4 5 5"/></symbol>
 <symbol id="i-tune" viewBox="0 0 24 24"><path d="M3 6h10M17 6h4M3 12h3M10 12h11M3 18h10M17 18h4"/><circle cx="15" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="15" cy="18" r="2"/></symbol>
+<symbol id="i-phone" viewBox="0 0 24 24"><rect x="6.500" y="3" width="11" height="18" rx="2"/><path d="M10.500 18h3"/></symbol>
+<symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.500l4.500 4.500L19 7.500"/></symbol>
+<symbol id="i-chev" viewBox="0 0 24 24"><path stroke-width="2.400" d="M4 8l8 8 8-8"/></symbol>
 <symbol id="i-device" viewBox="0 0 24 24"><path d="M3 5h18v11H3zM9 20h6M12 16v4"/></symbol>
 </defs></svg>
 
@@ -135,6 +139,7 @@ nav button{flex:none;display:flex;align-items:center;min-height:44px;padding:0 1
    <button class="icon ctl" data-c="prev" data-l="prev"><svg><use href="#i-prev"/></svg></button><button class="icon" id="play"></button>
    <button class="icon ctl" data-c="next" data-l="next"><svg><use href="#i-next"/></svg></button><button class="icon ctl" id="repeat" data-c="repeat" data-l="repeat"></button></div>
   <div class="wide volume ctl" id="loud"><button class="icon" id="mute" data-c="mute" data-l="mute"></button><div class="slider" id="volume" role="slider" tabindex="0" aria-valuemin="0" aria-valuemax="100"><i></i></div><span class="sub small" id="percent"></span></div>
+  <button class="pill" id="out"><svg><use href="#i-device"/></svg><span class="cut"></span><svg><use href="#i-chev"/></svg></button>
   <p class="wide note" id="direct" data-t="direct" hidden></p>
  </main>
  <main id="queue"><div class="head"><h1><span data-t="queue"></span><small id="count"></small></h1><button class="pill" id="locate" data-t="locate"></button></div>
@@ -149,11 +154,11 @@ nav button{flex:none;display:flex;align-items:center;min-height:44px;padding:0 1
 <dialog id="sheet"></dialog><div id="toast" role="status" hidden></div>
 <script>
 const $=(q,n=document)=>n.querySelector(q),all=(q,n=document)=>[...n.querySelectorAll(q)]
-const T={ko:{other:'EN',join:'오디오 PC에 연결하세요',how:'PC의 사운드 → 원격 제어에서 QR 코드를 비추거나, 표시된 접속 코드를 입력하세요.',code:'접속 코드',connect:'연결',bad:'접속 코드를 확인하세요',lost:'PC에 연결할 수 없습니다. 다시 시도하는 중',wait:'PC 플레이어 대기 중',path:'신호 경로',now:'재생 중',queue:'대기열',library:'라이브러리',albums:'앨범',tracks:'모든 곡',find:'곡, 앨범, 아티스트 검색',findqueue:'대기열 검색',locate:'현재 곡 찾기',none:'재생 중인 곡 없음',empty:'표시할 곡이 없습니다.',noresult:'검색 결과가 없습니다. 다른 검색어를 입력해 보세요.',failed:'라이브러리를 불러올 수 없습니다.',retry:'다시 시도',playall:'전체 재생',playnow:'지금 재생',soon:'다음에 재생',last:'대기열 끝에 추가',up:'위로 이동',down:'아래로 이동',drop:'대기열에서 빼기',direct:'Direct 모드에서는 일시 정지만 할 수 있습니다.',dsp:'보정 켜짐',ir:'IR 켜짐',play:'재생',pause:'일시 정지',prev:'이전 곡',next:'다음 곡',shuffle:'남은 곡 섞기',repeat:'반복',mute:'음소거 전환',fav:'즐겨찾기',seek:'재생 위치',volume:'볼륨',fixed:'고정',more:'곡 메뉴',close:'닫기',back:'이전 화면',n:n=>n.toLocaleString()+'곡'},
-en:{other:'한국어',join:'Connect to your PC',how:'On the PC open Sound → Remote and scan the QR code, or type the session code shown there.',code:'Session code',connect:'Connect',bad:'Check the session code',lost:'Cannot reach the PC. Retrying',wait:'Waiting for the player',path:'Signal path',now:'Playing',queue:'Queue',library:'Library',albums:'Albums',tracks:'Tracks',find:'Search tracks, albums, artists',findqueue:'Search queue',locate:'Current track',none:'Nothing playing',empty:'No tracks to show.',noresult:'No results. Try a different search.',failed:'Could not load the library.',retry:'Try again',playall:'Play all',playnow:'Play now',soon:'Play next',last:'Add to queue',up:'Move up',down:'Move down',drop:'Remove from queue',direct:'Only pause is available in Direct mode.',dsp:'DSP on',ir:'IR on',play:'Play',pause:'Pause',prev:'Previous track',next:'Next track',shuffle:'Shuffle remaining tracks',repeat:'Repeat',mute:'Mute / unmute',fav:'Favorite',seek:'Position',volume:'Volume',fixed:'Fixed',more:'Track menu',close:'Close',back:'Back',n:n=>n.toLocaleString()+(n===1?' track':' tracks')}}
+const T={ko:{other:'EN',join:'오디오 PC에 연결하세요',how:'PC의 사운드 → 원격 제어에서 QR 코드를 비추거나, 표시된 접속 코드를 입력하세요.',code:'접속 코드',connect:'연결',bad:'접속 코드를 확인하세요',lost:'PC에 연결할 수 없습니다. 다시 시도하는 중',wait:'PC 플레이어 대기 중',path:'신호 경로',now:'재생 중',queue:'대기열',library:'라이브러리',albums:'앨범',tracks:'모든 곡',find:'곡, 앨범, 아티스트 검색',findqueue:'대기열 검색',locate:'현재 곡 찾기',none:'재생 중인 곡 없음',empty:'표시할 곡이 없습니다.',noresult:'검색 결과가 없습니다. 다른 검색어를 입력해 보세요.',failed:'라이브러리를 불러올 수 없습니다.',retry:'다시 시도',playall:'전체 재생',playnow:'지금 재생',soon:'다음에 재생',last:'대기열 끝에 추가',up:'위로 이동',down:'아래로 이동',drop:'대기열에서 빼기',direct:'Direct 모드에서는 일시 정지만 할 수 있습니다.',dsp:'보정 켜짐',ir:'IR 켜짐',play:'재생',pause:'일시 정지',prev:'이전 곡',next:'다음 곡',shuffle:'남은 곡 섞기',repeat:'반복',mute:'음소거 전환',fav:'즐겨찾기',seek:'재생 위치',volume:'볼륨',fixed:'고정',more:'곡 메뉴',close:'닫기',back:'이전 화면',output:'오디오 출력',phone:'이 휴대폰',gadget:'이 기기',herenote:'PC에 있는 음악을 여기서 바로 듣습니다',cannot:'여기서 재생할 수 없는 형식입니다',end:'대기열의 마지막 곡입니다',mixed:n=>`남은 ${n}곡을 섞었습니다`,modes:['반복 없음','한 곡','전체 반복'],added:['다음 곡으로 추가했습니다','대기열 끝에 추가했습니다'],dropped:'대기열에서만 제거했습니다',source:'음원',original:'원본 파일',off:'PC의 보정은 적용되지 않음',level:'볼륨',n:n=>n.toLocaleString()+'곡'},
+en:{other:'한국어',join:'Connect to your PC',how:'On the PC open Sound → Remote and scan the QR code, or type the session code shown there.',code:'Session code',connect:'Connect',bad:'Check the session code',lost:'Cannot reach the PC. Retrying',wait:'Waiting for the player',path:'Signal path',now:'Playing',queue:'Queue',library:'Library',albums:'Albums',tracks:'Tracks',find:'Search tracks, albums, artists',findqueue:'Search queue',locate:'Current track',none:'Nothing playing',empty:'No tracks to show.',noresult:'No results. Try a different search.',failed:'Could not load the library.',retry:'Try again',playall:'Play all',playnow:'Play now',soon:'Play next',last:'Add to queue',up:'Move up',down:'Move down',drop:'Remove from queue',direct:'Only pause is available in Direct mode.',dsp:'DSP on',ir:'IR on',play:'Play',pause:'Pause',prev:'Previous track',next:'Next track',shuffle:'Shuffle remaining tracks',repeat:'Repeat',mute:'Mute / unmute',fav:'Favorite',seek:'Position',volume:'Volume',fixed:'Fixed',more:'Track menu',close:'Close',back:'Back',output:'Audio output',phone:'This phone',gadget:'This device',herenote:'Hear the music from the PC right here',cannot:'This format cannot be played here',end:'End of queue',mixed:n=>`Shuffled ${n} upcoming tracks`,modes:['Repeat off','Repeat one','Repeat all'],added:['Added to play next','Added to the end of the queue'],dropped:'Removed from queue',source:'Source',original:'Original file',off:'DSP of the PC is not applied',level:'Volume',n:n=>n.toLocaleString()+(n===1?' track':' tracks')}}
 const store={get:k=>{try{return sessionStorage.getItem(k)||localStorage.getItem(k)||''}catch{return ''}},set:(k,v,keep)=>{try{(keep?localStorage:sessionStorage).setItem(k,v)}catch{}}}
 let lang=store.get('language')||(navigator.language.startsWith('ko')?'ko':'en'),chosen=!!store.get('language'),token=store.get('code')
-let S=null,queue=[],rev=-1,base={pos:0,at:0},order=0,applied=0,misses=0,asked=0,lastNotice='null',view='albums',books=null,booksFor=-1,open=null
+let pc=null,pcQueue=[],out='pc',drawn='',S=null,queue=[],rev=-1,base={pos:0,at:0},order=0,applied=0,misses=0,asked=0,lastNotice='null',view='albums',books=null,booksFor=-1,open=null
 if(location.hash.length>1){token=decodeURIComponent(location.hash.slice(1));store.set('code',token);history.replaceState(null,'',location.pathname)}
 const t=k=>T[lang][k],icon=n=>`<svg><use href="#i-${n}"/></svg>`,clock=s=>{s=Math.max(0,Math.floor(s));return String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0')}
 const el=(tag,cls,html='')=>{const n=document.createElement(tag);if(cls)n.className=cls;n.innerHTML=html;return n}
@@ -170,7 +175,7 @@ async function show(box){const id=box.dataset.art,u=id?await cover(id,box.datase
 function art(box,id,size=144,now){if(box.dataset.art===id&&box.firstChild)return;box.dataset.art=id;box.dataset.size=size;if(!box.firstChild)box.innerHTML=icon('note');now?show(box):seen.observe(box)}
 
 /* Connection */
-function leave(why){token='';store.set('code','');S=null;rev=-1;$('#app').hidden=true;$('#join').hidden=false;say($('#error'),why||'')}
+function leave(why){player.pause();token='';store.set('code','');pc=S=null;rev=-1;$('#app').hidden=true;$('#join').hidden=false;say($('#error'),why||'')}
 async function sync(cmd,value){
  if(!token)return
  const mine=++order;if(cmd!==undefined)asked=Date.now()
@@ -180,18 +185,75 @@ async function sync(cmd,value){
   const next=await r.json();if(mine<applied)return
   applied=mine;misses=0
   if(next.rev===undefined){if($('#app').hidden)say($('#error'),t('wait'));return toast(t('wait'))}
-  if(next.queue){queue=next.queue;rev=next.rev}
-  const fresh=!S,moved=!S||S.index!==next.index||next.queue;S=next;base={pos:S.pos,at:performance.now()}
-  if(!chosen&&T[S.language]&&lang!==S.language){lang=S.language;words()}
+  if(next.queue){pcQueue=next.queue;rev=next.rev}
+  const fresh=!pc;pc=next;base={pos:pc.pos,at:performance.now()}
+  if(!chosen&&T[pc.language]&&lang!==pc.language){lang=pc.language;words()}
   if(fresh){$('#join').hidden=true;$('#app').hidden=false}
-  render();if(moved&&!$('#queue input').matches(':focus'))drawQueue()
-  const said=JSON.stringify(S.notice);if(S.notice&&said!==lastNotice&&Date.now()-asked<3000)toast(S.notice[lang]);lastNotice=said
+  refresh();const said=JSON.stringify(pc.notice);if(out==='pc'&&pc.notice&&said!==lastNotice&&Date.now()-asked<3000)toast(pc.notice[lang]);lastNotice=said
  }catch{if(++misses>1){toast(t('lost'));if($('#app').hidden)say($('#error'),t('lost'))}}
 }
-const act=(cmd,value)=>sync(cmd,value).then(()=>setTimeout(sync,260))
+const tell=(cmd,value)=>sync(cmd,value).then(()=>setTimeout(sync,260)),act=(cmd,value)=>out==='phone'?mine(cmd,value):tell(cmd,value)
+/* What the page shows: the PC, or this phone when it plays the music itself. */
+function refresh(){
+ if(!pc)return
+ if(out==='phone'){S=local();queue=own.queue}else{S=pc;queue=pcQueue}
+ render();all('#library .row').forEach(n=>n.classList.toggle('on',n.dataset.id===S.art));const key=[out,S.index,out==='phone'?own.rev:rev].join();if(key!==drawn&&!$('#queue input').matches(':focus')){drawn=key;drawQueue()}
+}
 let timer;async function loop(){clearTimeout(timer);if(!document.hidden)await sync();timer=setTimeout(loop,1000)}
 document.addEventListener('visibilitychange',()=>document.hidden||loop())
 let fade;function toast(s){const b=$('#toast');say(b,s);b.hidden=false;clearTimeout(fade);fade=setTimeout(()=>b.hidden=true,2400)}
+
+/* Listening here: the PC sends the file as it is, and the same buttons act on a queue of this phone. */
+const player=new Audio(),own={queue:[],index:-1,repeat:0,rev:0},MIME={'.mp3':'audio/mpeg','.flac':'audio/flac','.wav':'audio/wav','.m4a':'audio/mp4','.aac':'audio/aac','.ogg':'audio/ogg','.aif':'audio/aiff','.aiff':'audio/aiff','.wma':'audio/x-ms-wma'}
+player.volume=.5;const steady=player.volume!==.5;player.volume=1   /* iPhones only change volume with their own buttons */
+const here=()=>t(innerWidth<860?'phone':'gadget'),playable=x=>!!player.canPlayType(MIME[x[4]]||'audio/none')
+function local(){const x=own.queue[own.index]||[];return {...pc,index:own.index,art:x[0]||'',title:x[1]||'',artist:x[2]||'',album:x[3]||'',fav:!!x[5],playing:!player.paused,pos:player.currentTime,duration:isFinite(player.duration)?player.duration:0,
+ volume:steady?null:player.muted?0:Math.round(player.volume*100),repeat:own.repeat,direct:false,color:x[0]?'#74cafa':'#aaa8b4'}}
+function start(i,from=0,run=true){
+ const x=own.queue[i];if(!x)return;own.index=i
+ if(playable(x)){player.src='/stream/'+x[0]+(from>1?'#t='+from.toFixed(1):'');if(run)player.play().catch(()=>refresh());card(x)}
+ else{player.pause();player.removeAttribute('src');player.load();toast(t('cannot'))}
+ refresh()
+}
+function after(i){for(let k=1;k<=own.queue.length;k++){let j=i+k;if(j>=own.queue.length){if(own.repeat!==2)return -1;j%=own.queue.length}if(playable(own.queue[j]))return j}return -1}
+function mine(cmd,value){
+ const q=own.queue,i=own.index,x=q[i],pick=()=>[...(books||[]).find(z=>z[0]===value)]
+ if(typeof cmd==='number')cmd===i&&x&&player.getAttribute('src')?mine(player.paused?'play':'pause'):start(cmd)
+ else ({play(){x?player.getAttribute('src')?player.play().catch(()=>refresh()):start(i):q.length?start(0):tab('library')},pause(){player.pause()},
+  next(){const n=after(i);n<0?toast(t('end')):start(n)},prev(){i>0?start(i-1):player.currentTime=0},
+  back(){player.currentTime=Math.max(0,player.currentTime-10)},forward(){player.currentTime=Math.min(player.duration||0,player.currentTime+10)},seek(){if(player.duration)player.currentTime=value*player.duration},
+  volume(){player.muted=false;player.volume=value/100},mute(){player.muted=!player.muted},repeat(){own.repeat=(own.repeat+1)%3;toast(t('modes')[own.repeat])},
+  shuffle(){const r=q.splice(i+1);for(let k=r.length-1;k>0;k--){const j=Math.floor(Math.random()*(k+1));[r[k],r[j]]=[r[j],r[k]]}q.push(...r);toast(t('mixed')(r.length))},
+  star(){if(!x)return;x[5]=!x[5];(books||[]).forEach(z=>{if(z[0]===x[0])z[5]=x[5]});tell(x[5]?'like':'unlike',x[0])},
+  up(){move(value,value-1)},down(){move(value,value+1)},drop(){if(value===i)return;q.splice(value,1);if(value<i)own.index--;toast(t('dropped'))},
+  play_track(){if(x&&x[0]===value)return mine(player.paused?'play':'pause');let j=q.findIndex(z=>z[0]===value);if(j<0){j=i+1;q.splice(j,0,pick())}start(j)},
+  play_album(){const g=pick()[6];own.queue=books.filter(z=>z[6]===g).reverse().map(z=>[...z]);start(0)},
+  queue_next(){q.splice(i+1,0,pick());toast(t('added')[0])},queue_add(){q.push(pick());toast(t('added')[1])}})[cmd]?.()
+ if(typeof cmd!=='number'&&/^(shuffle|up|down|drop|play_|queue_)/.test(cmd))own.rev++;refresh()
+}
+function move(a,b){const q=own.queue;if(!q[a]||!q[b])return;[q[a],q[b]]=[q[b],q[a]];own.index=own.index===a?b:own.index===b?a:own.index}
+/* Changing the output carries the music along when it is playing. */
+function listen(where){
+ if(where===out||!pc)return
+ if(where==='phone'){
+  const live=pc.playing,pos=base.pos+(live?(performance.now()-base.at)/1000:0),x=pcQueue[pc.index]
+  if(live&&x&&!playable(x))return toast(t('cannot'))
+  out='phone'
+  if(live||!own.queue.length){own.queue=pcQueue.map(z=>[...z]);own.index=-1;own.rev++;if(x)start(pc.index,pos,live)}
+  if(live)tell('pause')
+ }else{
+  const live=!player.paused,a=Math.max(0,own.index-700);if(live&&pc.direct)return toast(t('direct'))
+  out='pc';if(live){player.pause();tell('take',{ids:own.queue.slice(a,a+1500).map(z=>z[0]),index:own.index-a,pos:player.currentTime})}
+ }
+ refresh()
+}
+for(const e of ['play','pause','loadedmetadata','durationchange','volumechange','seeked'])player.addEventListener(e,()=>{if(out==='phone')refresh()})
+player.onended=()=>{const n=own.repeat===1?own.index:after(own.index);if(n>=0)start(n)}
+player.onerror=()=>{if(out==='phone'&&player.getAttribute('src'))toast(t(misses?'lost':'cannot'))}
+/* Lock screen and headset buttons. */
+const lock=navigator.mediaSession
+async function card(x){if(!lock||!window.MediaMetadata)return;const m={title:x[1],artist:x[2],album:x[3]};lock.metadata=new MediaMetadata(m);const u=await cover(x[0],640);if(u&&own.queue[own.index]===x)lock.metadata=new MediaMetadata({...m,artwork:[{src:u,sizes:'640x640',type:'image/jpeg'}]})}
+if(lock)for(const [a,fn] of [['play',()=>act('play')],['pause',()=>act('pause')],['previoustrack',()=>act('prev')],['nexttrack',()=>act('next')],['seekto',d=>{if(out==='phone')player.currentTime=d.seekTime}]])try{lock.setActionHandler(a,fn)}catch{}
 
 /* Sliders. The volume moves relative to the finger, so a stray tap cannot jump to full level. */
 function slider(n,{relative,label,commit,live}){
@@ -206,7 +268,7 @@ function slider(n,{relative,label,commit,live}){
 }
 const seek=slider($('#seek'),{label:v=>say($('#pos'),clock(v*(S?S.duration:0))),commit:v=>{base={pos:v*S.duration,at:performance.now()};act('seek',v)}})
 const loud=slider($('#volume'),{relative:true,live:true,label:v=>say($('#percent'),Math.round(v*100)+'%'),commit:v=>act('volume',Math.round(v*100))})
-setInterval(()=>{if(S)seek(S.duration?Math.min(1,(base.pos+(S.playing?(performance.now()-base.at)/1000:0))/S.duration):0)},250)
+setInterval(()=>{if(S)seek(S.duration?Math.min(1,(out==='phone'?player.currentTime:base.pos+(S.playing?(performance.now()-base.at)/1000:0))/S.duration):0)},250)
 
 function render(){
  say($('#title'),S.title||t('none'));say($('#artist'),S.title?[S.artist,S.album].filter((x,i,a)=>x&&a.indexOf(x)===i).join(' · '):'LUMA');document.title=S.title?S.title+' · LUMA':'LUMA'
@@ -216,8 +278,9 @@ function render(){
  const r=$('#repeat');paint(r,'repeat');r.classList.toggle('on',S.repeat>0);let one=$('b',r);if(!one)r.append(one=el('b'));say(one,S.repeat===1?'1':'')
  say($('#len'),clock(S.duration));const fixed=S.volume===null;$('#loud').classList.toggle('off',fixed||S.direct);paint($('#mute'),fixed||S.volume?'sound':'silent')
  loud(fixed?1:S.volume/100);if(fixed)say($('#percent'),t('fixed'))
- all('.ctl:not(#loud)').forEach(b=>b.classList.toggle('off',S.direct));$('#fav').classList.toggle('off',S.direct||!S.title);$('#direct').hidden=!S.direct
+ all('.ctl:not(#loud)').forEach(b=>b.classList.toggle('off',S.direct));$('#fav').classList.toggle('off',S.direct||!S.title);$('#direct').hidden=!S.direct;$('#now').classList.toggle('tied',S.direct)
  $('#signal .dot').style.background=S.color;say($('#count'),t('n')(queue.length));if($('#sheet').open&&$('#sheet').dataset.kind==='path')pathSheet()
+ paint($('#out'),out==='phone'?'phone':'device');say($('#out span'),out==='phone'?here():'PC · '+pc.chain[lang][5][1])
 }
 
 /* Lists grow while scrolling. */
@@ -229,23 +292,23 @@ function fill(box,items,make){
 }
 function row(item,go,menu,on){
  const n=el('div','row'+(on?' on':''),`<button class="go"><div class="art"></div><div><b class="cut"></b><span class="sub cut" style="display:block"></span></div></button><button class="icon sub">${icon('more')}</button>`)
- const [a,m]=all('button',n);$('b',n).textContent=item[1];$('.sub',a).textContent=item[2];art($('.art',n),item[0]);a.onclick=go;m.onclick=menu;m.setAttribute('aria-label',t('more'));return n
+ const [a,m]=all('button',n);n.dataset.id=item[0];$('b',n).textContent=item[1];$('.sub',a).textContent=item[2];art($('.art',n),item[0]);a.onclick=go;m.onclick=menu;m.setAttribute('aria-label',t('more'));return n
 }
 const hits=(q,s)=>{s=s.toLowerCase();return q.toLowerCase().split(/\s+/).every(w=>s.includes(w))}
 function drawQueue(){
- const q=$('#queue input').value.trim(),items=queue.map((x,i)=>[...x,i]).filter(x=>hits(q,x[1]+' '+x[2])),box=$('#queue .list')
+ const q=$('#queue input').value.trim(),items=queue.map((x,i)=>[x,i]).filter(([x])=>hits(q,x[1]+' '+x[2])),box=$('#queue .list')
  $('#locate').hidden=!S||S.index<0||!!q
  if(!items.length)return box.replaceChildren(el('div','empty',t(q?'noresult':'empty')))
- fill(box,items,x=>row(x,()=>act(x[3]),()=>menu(x[1],[['playnow','play',()=>act(x[3])],...(q?[]:[x[3]>0&&['up','up',()=>act('up',x[3])],x[3]<queue.length-1&&['down','down',()=>act('down',x[3])]]),x[3]!==S.index&&['drop','minus',()=>act('drop',x[3])]]),S&&x[3]===S.index))
+ fill(box,items,([x,i])=>row(x,()=>act(i),()=>menu(x[1],[i===S.index&&S.playing?['pause','pause',()=>act('pause')]:['playnow','play',()=>act(i)],...(q?[]:[i>0&&['up','up',()=>act('up',i)],i<queue.length-1&&['down','down',()=>act('down',i)]]),i!==S.index&&['drop','minus',()=>act('drop',i)]]),S&&i===S.index))
 }
 $('#locate').onclick=()=>$('#queue .list').reach(S.index)?.scrollIntoView({block:'center'})
 
 async function load(){
- if(!S||books&&booksFor===S.tracks)return drawLibrary()
- try{const r=await fetch('/library',{headers:{'X-Luma':token}});if(!r.ok)throw 0;books=await r.json();booksFor=S.tracks;drawLibrary()}
+ if(!pc||books&&booksFor===pc.tracks+'/'+pc.likes)return drawLibrary()
+ try{const r=await fetch('/library',{headers:{'X-Luma':token}});if(!r.ok)throw 0;books=await r.json();booksFor=pc.tracks+'/'+pc.likes;drawLibrary()}
  catch{const n=el('div','empty'),b=el('button','pill');n.textContent=t('failed');b.textContent=t('retry');b.onclick=load;n.append(b);$('#shelf .list').replaceChildren(n)}
 }
-const extras=x=>menu(x[1],[['playnow','play',()=>act('play_track',x[0])],['soon','next',()=>act('queue_next',x[0])],['last','plus',()=>act('queue_add',x[0])]])
+const extras=x=>menu(x[1],[x[0]===S.art&&S.playing?['pause','pause',()=>act('pause')]:['playnow','play',()=>act('play_track',x[0])],['soon','next',()=>act('queue_next',x[0])],['last','plus',()=>act('queue_add',x[0])]])
 const song=x=>row(x,()=>act('play_track',x[0]),()=>extras(x),S&&x[0]===S.art)
 function drawLibrary(){
  const q=$('#shelf input').value.trim(),box=$('#shelf .list');all('.segment button').forEach(b=>b.classList.toggle('on',b.dataset.v===view));$('#shelf').hidden=!!open;$('#detail').hidden=!open
@@ -253,11 +316,11 @@ function drawLibrary(){
  const found=books.filter(x=>hits(q,x[1]+' '+x[2]+' '+x[3]))
  if(!found.length){box.className='list';return box.replaceChildren(el('div','empty',t(q?'noresult':'empty')))}
  if(view==='tracks'){box.className='list';return fill(box,found,song)}
- const groups=new Map();for(const x of found)groups.has(x[4])||groups.set(x[4],x);box.className='list grid'
- fill(box,[...groups.values()],x=>{const n=el('button','tile','<div class="art"></div><b class="cut"></b><span class="sub small cut" style="display:block"></span>');$('b',n).textContent=x[3];$('span',n).textContent=x[2];art($('.art',n),x[0],320);n.onclick=()=>{open=x[4];drawLibrary();$('#library').scrollTop=0};return n})
+ const groups=new Map();for(const x of found)groups.has(x[6])||groups.set(x[6],x);box.className='list grid'
+ fill(box,[...groups.values()],x=>{const n=el('button','tile','<div class="art"></div><b class="cut"></b><span class="sub small cut" style="display:block"></span>');$('b',n).textContent=x[3];$('span',n).textContent=x[2];art($('.art',n),x[0],320);n.onclick=()=>{open=x[6];drawLibrary();$('#library').scrollTop=0};return n})
 }
 function drawAlbum(){
- const items=books.filter(x=>x[4]===open).reverse(),box=$('#detail');if(!items.length){open=null;return drawLibrary()}
+ const items=books.filter(x=>x[6]===open).reverse(),box=$('#detail');if(!items.length){open=null;return drawLibrary()}
  box.innerHTML=`<div class="head" style="margin-left:-12px"><button class="icon">${icon('back')}</button><h1 class="cut"></h1></div><div class="head"><span class="sub" style="flex:1"></span><button class="pill pale">${icon('play')}</button></div><div class="list"></div>`
  const [back,play]=all('button',box);$('h1',box).textContent=items[0][3];$('.sub',box).textContent=t('n')(items.length);play.append(t('playall'));back.setAttribute('aria-label',t('back'))
  back.onclick=()=>{open=null;drawLibrary()};play.onclick=()=>act('play_album',items[0][0]);play.classList.toggle('off',S.direct);fill($('.list',box),items,song)
@@ -273,13 +336,23 @@ function menu(name,items){
  for(const [k,i,fn] of items.filter(Boolean)){const b=el('button','',icon(i));b.append(t(k));b.onclick=()=>{sheet.close();fn()};n.append(b)}sheet.append(n)
 }
 function pathSheet(){
- const now=JSON.stringify([S.chain,S.color,S.dsp,S.ir,S.direct,lang]);if(sheet.open&&sheet.dataset.now===now)return
+ const away=out==='phone',x=own.queue[own.index],ICONS=['note','wave','tune','sound','list','device']
+ const nodes=away?[[t('source'),x?x[4].slice(1).toUpperCase()+' · '+t('original'):t('none'),'note'],['DSP',t('off'),'tune'],[t('level'),S.volume===null?t('fixed'):S.volume+'%','sound'],[t('output'),here(),'phone']]:S.chain[lang].map(([a,b],i)=>[a,b,ICONS[i]])
+ const now=JSON.stringify([nodes,S.color,S.dsp,S.ir,S.direct,lang]);if(sheet.open&&sheet.dataset.now===now)return
  raise('path',t('path'));sheet.dataset.now=now;const n=el('div');n.style.setProperty('--state',S.color)
- S.chain[lang].forEach(([a,b],i)=>{const d=el('div','node',`<span>${icon(['note','wave','tune','sound','list','device'][i])}</span><div><span class="sub small"></span><b></b></div>`);$('.sub',d).textContent=a;$('b',d).textContent=b;n.append(d)})
- sheet.append(n);const s=el('div');s.style.marginTop='8px'
+ nodes.forEach(([a,b,i])=>{const d=el('div','node',`<span>${icon(i)}</span><div><span class="sub small"></span><b></b></div>`);$('.sub',d).textContent=a;$('b',d).textContent=b;n.append(d)})
+ sheet.append(n);const s=el('div');s.style.marginTop='8px';if(away)return sheet.append(s)
  for(const [k,on,cmd] of [['dsp',S.dsp,'ab'],['ir',S.ir,'toggle']]){if(on===null)continue;const b=el('button','switch'+(S.direct?' off':''),'<i></i>');b.prepend(t(k));b.setAttribute('role','switch');b.setAttribute('aria-checked',on);b.onclick=()=>act(cmd);s.append(b)}
  sheet.append(s)
 }
+function outSheet(){
+ raise('out',t('output'));const n=el('div','menu')
+ for(const [k,i,a,b] of [['pc','device','PC',pc.chain[lang][5][1]],['phone','phone',here(),t('herenote')]]){
+  const d=el('button',k===out?'on':'',icon(i)+'<div class="two"><b class="cut"></b><span class="sub small cut"></span></div>'+(k===out?icon('check'):''))
+  $('b',d).textContent=a;$('.sub',d).textContent=b;d.setAttribute('aria-pressed',k===out);d.onclick=()=>{sheet.close();listen(k)};n.append(d)}
+ sheet.append(n)
+}
+$('#out').onclick=outSheet
 sheet.onclose=()=>{sheet.dataset.now=''};$('#signal').onclick=pathSheet
 
 /* Fixed parts */
@@ -289,7 +362,7 @@ $('#mini .go').onclick=()=>tab('now');all('[data-c]').forEach(b=>b.onclick=()=>a
 for(const b of [$('#play'),$('#miniplay')])b.onclick=()=>{const on=S.playing;S.playing=!on;render();act(on?'pause':'play')}
 function words(){document.documentElement.lang=lang;all('[data-t]').forEach(n=>n.textContent=t(n.dataset.t));all('[data-p]').forEach(n=>{n.placeholder=t(n.dataset.p)});all('[data-l]').forEach(n=>n.setAttribute('aria-label',t(n.dataset.l)))
  $('#code').placeholder=t('code');$('#locale').textContent=t('other');$('#fav').setAttribute('aria-label',t('fav'));$('#seek').setAttribute('aria-label',t('seek'));$('#volume').setAttribute('aria-label',t('volume'))}
-$('#locale').onclick=()=>{lang=lang==='ko'?'en':'ko';chosen=true;store.set('language',lang,true);words();render();drawQueue();if(books)drawLibrary()}
+$('#locale').onclick=()=>{lang=lang==='ko'?'en':'ko';chosen=true;store.set('language',lang,true);words();refresh();drawQueue();if(books)drawLibrary()}
 $('#join form').onsubmit=e=>{e.preventDefault();const v=$('#code').value.trim().toLowerCase();if(!/^[a-z0-9]+$/.test(v))return say($('#error'),t('bad'));say($('#error'),'');token=v;store.set('code',v);loop()}
 words();tab('now');if(token)loop();else{$('#join').hidden=false;loop()}
 </script></body></html>

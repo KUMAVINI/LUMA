@@ -2,7 +2,7 @@
 
 [한국어](README.ko.md) · [License](LICENSE)
 
-A Windows x64 music player for local collections. Browse albums, run a listening queue, and adjust a 32-band parametric EQ while music plays. You can also control it from a phone browser. A C++17 engine handles WASAPI playback and DSP. The desktop interface uses Python, Tk and Pillow. The desktop player and remote support English and Korean.
+A Windows x64 music player for local collections. Browse albums, run a listening queue, and adjust a 32-band parametric EQ while music plays. You can also control it from a phone browser, or listen on the phone. A C++17 engine handles WASAPI playback and DSP. The desktop interface uses Python, Tk and Pillow. The desktop player and remote support English and Korean.
 
 ![Home screen with a sample library and customizable widgets](docs/home-en.png)
 
@@ -11,8 +11,10 @@ A Windows x64 music player for local collections. Browse albums, run a listening
 1. Launch LUMA after building it, or run the source as described below. Choose **English** in **설정** (Settings) or click **EN** in the top bar on wider windows. LUMA saves your choice. The remote follows the desktop language until you choose a language on that device.
 2. Select **Add music** to add files or a folder. Choose **Watch folder** to watch a folder for new tracks.
 3. Open **Home → Edit widgets** to reorder or hide library counts, recent activity, shortcuts and most-played tracks.
-4. Right-click a track to play it next or add it to the end of the queue. Open **Queue** to edit the order. **Play all** replaces the current queue. Save the queue under **Playlists**, and use `•••` on a playlist to rename or delete it.
+4. Right-click a track or an album to play it next, or add it to the end of the queue or to a playlist. Drag tracks to reorder them in **Queue** and in playlists. **Play all** replaces the current queue, and **Manage → Bring back the last queue** undoes that. Use `•••` on a playlist to rename or delete it.
 5. To use a phone, open **Sound → Remote**, select **Start remote** and scan the QR code.
+
+LUMA opens where you left off, paused: volume, repeat, track, position and window size are kept. Media keys and headset buttons play, pause and change tracks, and the Windows media panel shows the track and its cover. Tracks that cannot be played are skipped with a notice.
 
 Click **Signal path** beside the track title to inspect the source, processing, DSP, app volume, WASAPI stream and output without leaving your current view. In narrow windows the button becomes a colored dot. Green indicates DSP enabled, blue means DSP bypassed, purple means Direct and gray means idle or disconnected. These colors do not certify bit-perfect playback.
 
@@ -35,12 +37,15 @@ WAV, FLAC and MP3 are the primary formats. Other extensions depend on Windows Me
 
 ![Playing, queue and library screens on a phone](docs/phone-en.png)
 
-Control the music on this PC from a phone browser. There is no LUMA app to install on the phone, and the sound comes from the PC.
+Control the music on this PC from a phone browser. There is no LUMA app to install on the phone. The sound comes from the PC or the phone, as you choose.
 
 - **Playing** — See the cover and change the position, volume, repeat and favorite.
 - **Queue** — Pick a track, move it or remove it.
 - **Library** — Search the albums and tracks on the PC, then play them or add them to the queue.
 - **Signal path** — Follow the sound from source to output and switch DSP on or off.
+- **Audio output** — Switch between **PC** and **This phone**. While music plays, the queue and the position move along.
+
+On the phone you hear the original file from the PC, without conversion. The EQ and convolution of the PC are not applied, and formats the phone browser does not support, such as WMA, cannot be played. Away from home, FLAC and WAV use a lot of mobile data. LUMA must stay open on the PC while you listen.
 
 ### Connect
 
@@ -57,7 +62,7 @@ Open **Sound → Remote**, choose a connection, select **Start remote** and scan
 - If Tailscale is missing or signed out, the app shows the steps.
 - The QR code contains the session code, so do not share it. The code changes each time LUMA starts.
 - The remote uses port 8765 on the chosen network's address only and refuses connections from the internet.
-- It lists the first 1,500 queue entries and the 20,000 most recently added tracks. Direct mode accepts pause only.
+- It lists the first 1,500 queue entries and the 20,000 most recently added tracks. While the PC is in Direct mode, its playback can only be paused.
 
 ## Build from source
 
@@ -91,7 +96,7 @@ foreach ($test in 'verify.py','verify_ux.py','verify_views.py','verify_remote.py
 }
 ```
 
-These tests cover synthetic PCM, DoP framing, FIR routing, EQ curves, widgets, queue editing, the phone remote server and its QR code, and window controls. They do not certify an external DAC.
+These tests cover synthetic PCM, DoP framing, FIR routing, EQ curves, widgets, queue and playlist editing, resuming a session, the phone remote server and its QR code, and window controls. They do not certify an external DAC.
 
 ## Shortcuts
 
@@ -100,13 +105,16 @@ These tests cover synthetic PCM, DoP framing, FIR routing, EQ curves, widgets, q
 | Search / play first result | Ctrl+F / Enter |
 | Add files / folder | Ctrl+O / Ctrl+Shift+O |
 | Play or pause / mute | Space / Ctrl+M |
+| Volume | Ctrl+Up, Ctrl+Down, or the wheel over the volume |
+| Move 10 seconds | Left / Right |
 | Previous / next | Ctrl+Left / Ctrl+Right |
 | Queue / save playlist | Ctrl+Q / Ctrl+S |
+| Move through a list | Up, Down, PageUp, PageDown, Home, End |
 | Back / full screen | Alt+Left / F11 |
 
 ## Data
 
-The local SQLite library and preferences live under `%LOCALAPPDATA%\LumaStudio`. The folder watcher checks for additions every 45 seconds. Removed files are not automatically purged. Place UTF-8 `.lrc` lyrics beside the matching track.
+The local SQLite library and preferences live under `%LOCALAPPDATA%\LumaStudio`. The folder watcher checks for additions every 45 seconds; stop it under **Add music → Watched folders**. Removed files are not automatically purged. **Settings → Clean up library** takes them out at once and keeps the music of drives that are not connected. Place UTF-8 `.lrc` lyrics beside the matching track.
 
 ## License
 

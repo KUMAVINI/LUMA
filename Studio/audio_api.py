@@ -2,10 +2,10 @@ from pathlib import Path
 import ctypes as ct
 import tempfile,zipfile,shutil,math
 dll=ct.CDLL(str(Path(__file__).with_name('luma.dll')))
-for name in ['track','get']:getattr(dll,name).restype=ct.c_double
+for name in ['track','get','mediaJump']:getattr(dll,name).restype=ct.c_double
 for name in ['formats','label']:getattr(dll,name).restype=ct.c_char_p
 D,I,P=ct.c_double,ct.c_int,ct.c_wchar_p
-for name,args in dict(set=[I,D],seek=[D],track=[P],probe=[P],preload=[P,I,I],mapping=[I,I,D,D,I],bandConfig=[I,D,D,D,I,I],addIR=[P,I,I,I,D,I]).items():
+for name,args in dict(set=[I,D],seek=[D],track=[P],probe=[P],preload=[P,I,I],mapping=[I,I,D,D,I],bandConfig=[I,D,D,D,I,I],addIR=[P,I,I,I,D,I],mediaOpen=[ct.c_void_p],mediaShow=[P,P,P,ct.c_char_p,I],mediaState=[I,D,D]).items():
     getattr(dll,name).argtypes=args
 def probe(path):
     return divmod(dll.probe(str(path)),100)

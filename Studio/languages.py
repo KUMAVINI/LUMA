@@ -78,7 +78,6 @@ EN={
     "같은 이름의 재생목록이 이미 있습니다": "A playlist with this name already exists",
     "이름을 바꿨습니다": "Playlist renamed",
     "재생목록을 삭제했습니다": "Playlist deleted",
-    "현재 대기열을 저장하면 여기에 나타납니다.": "Save the current queue and it appears here.",
     "“{}” 재생목록을 삭제할까요?\n음악 파일과 현재 대기열은 그대로 남습니다.": "Delete the playlist “{}”?\nYour music files and the current queue stay as they are.",
     "다음 곡으로 추가했습니다": "Added to play next",
     "대기열 끝에 추가했습니다": "Added to the end of the queue",
@@ -247,7 +246,7 @@ EN={
     "내 기기끼리만 연결해 주는 앱입니다. 처음 한 번만 설정하면 됩니다.": "An app that connects only your own devices. You set it up once.",
     "PC에 설치": "Install it on this PC",
     "휴대폰 리모컨": "Phone remote",
-    "휴대폰 브라우저에서 이 PC의 음악을 조작합니다.": "Control the music on this PC from a phone browser.",
+    "휴대폰 브라우저에서 이 PC의 음악을 조작하거나 바로 듣습니다.": "Control the music on this PC from a phone browser, or hear it there.",
     "같은 Wi-Fi": "Same Wi-Fi",
     "같은 Wi-Fi에서 바로 연결": "Connect on the same Wi-Fi",
     "설치 없이 바로 씁니다. 휴대폰을 이 PC와 같은 공유기에 연결하세요.": "Nothing to install. Connect the phone to the same router as this PC.",
@@ -307,8 +306,38 @@ EN={
     "IR 읽기 실패 또는 전체 600만 탭 초과": "Cannot read IR or total exceeds 6 million taps",
     "시작 지연 ms": "Delay ms",
     "페이드 s": "Fade s",
-    "언어": "Language"
+    "언어": "Language",
+    "대기열 관리": "Manage",
+    "목록 저장      Ctrl+S": "Save playlist      Ctrl+S",
+    "더 보기": "More",
+    "이 곡의 앨범": "Go to album",
+    "이 아티스트의 곡": "Go to artist",
+    "재생목록에 추가": "Add to playlist",
+    "재생목록에서 빼기": "Remove from playlist",
+    "재생목록에서 뺐습니다": "Removed from playlist",
+    "이미 재생목록에 있습니다": "Already in the playlist",
+    "새 재생목록": "New playlist",
+    "이전 대기열로 되돌리기": "Bring back the last queue",
+    "이전 대기열로 되돌렸습니다": "The last queue is back",
+    "대기열 비우기": "Clear queue",
+    "대기열을 비웠습니다": "Queue cleared",
+    "현재 곡만 남기고 비웠습니다": "Cleared all but the current track",
+    "라이브러리에서 빼기": "Remove from library",
+    "라이브러리에 없는 곡입니다": "This track is not in the library",
+    "재생할 수 있는 곡이 없습니다": "No playable tracks",
+    "사라진 파일 정리": "Clean up library",
+    "사라진 파일이 없습니다": "No missing files",
+    "파일을 찾을 수 없는 {}곡을 라이브러리에서 뺄까요?\n이 곡들의 즐겨찾기와 재생 횟수도 지워집니다.": "Remove {} tracks whose files are missing from the library?\nTheir favorites and play counts are removed too.",
+    "자동 수집 폴더": "Watched folders",
+    "자동 수집 중지": "Stop watching",
+    "자동 수집을 멈췄습니다": "Stopped watching the folder",
+    "“{}” 폴더에서 새 곡을 더 이상 찾지 않을까요?\n이미 추가한 곡은 그대로 남습니다.": "Stop looking for new music in “{}”?\nTracks already added stay.",
+    "볼륨  휠 · Ctrl+↑↓": "Volume  Wheel · Ctrl+↑↓",
+    "현재 대기열을 저장하거나, 곡 메뉴의 재생목록에 추가를 누르세요.": "Save the current queue, or choose Add to playlist in a track menu."
 }
+# Notices with a number of tracks in them.
+COUNTED=[('재생목록에 {}곡을 추가했습니다','Added {} to the playlist'),('{}곡을 대기열에 추가했습니다','Added {} to the queue'),('{}곡을 라이브러리에 추가했습니다','Added {} to the library'),
+    ('라이브러리에서 {}곡을 뺐습니다','Removed {} from the library'),('재생할 수 없는 {}곡을 건너뛰었습니다','Skipped {} that cannot be played')]
 lang='ko'
 
 def tr(value,language=None):
@@ -317,10 +346,13 @@ def tr(value,language=None):
     stripped=value.strip()
     if stripped in EN:return value.replace(stripped,EN[stripped])
     if stripped.startswith('✓'):return '✓   '+tr(stripped[1:].strip(),'en')
-    result=re.fullmatch(r'([\d,]+)(곡|회)',value)
+    result=re.fullmatch(r'([\d,]+)(곡|회|장)',value)
     if result:
         count,unit=result.groups()
-        return count+' '+('track' if unit=='곡' else 'play')+('' if count=='1' else 's')
+        return count+' '+{'곡':'track','회':'play','장':'album'}[unit]+('' if count=='1' else 's')
+    for form,label in COUNTED:
+        result=re.fullmatch(form.replace('{}',r'([\d,]+)'),value)
+        if result:return label.replace('{}',result[1]+(' track' if result[1]=='1' else ' tracks'))
     if value.startswith('남은 '):return 'Shuffled '+value.split()[1].split('곡')[0]+' upcoming tracks'
     if '곡 추가  ·  중복 ' in value:
         a,b=value.split('곡 추가  ·  중복 ')
