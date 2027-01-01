@@ -1,5 +1,6 @@
-import itertools, json, secrets, subprocess, threading, time, webbrowser
+import itertools, json, secrets, socket, subprocess, threading, time, webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from socketserver import TCPServer
 from pathlib import Path
 from collections import deque,OrderedDict
 from ipaddress import ip_address, ip_network
@@ -53,6 +54,7 @@ def command(data,rev):
     if cmd in TRACKS and isinstance(value,str) and len(value)==12 and value.isalnum():return cmd,value
 
 class Handler(BaseHTTPRequestHandler):
+    timeout = 15
     def log_message(self,*args): pass
 
     def send(self, data, kind='application/json', code=200):
@@ -114,8 +116,30 @@ class Handler(BaseHTTPRequestHandler):
                 pending.clear()
         self.send(json.dumps(result))
 
-def server(addr,remote):
-    s=ThreadingHTTPServer((addr,8765),Handler)
+HOME = [ip_network(n) for n in ('192.168.0.0/16','10.0.0.0/8','172.16.0.0/12')]
+def home_address():
+    """This PC's address on the local network. Connecting a UDP socket only picks a route, nothing is sent."""
+    found=[]
+    with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as s:
+        try:
+            s.connect(('192.0.2.1',9));found.append(s.getsockname()[0])
+        except OSError: pass
+    try: found+=socket.gethostbyname_ex(socket.gethostname())[2]
+    except OSError: pass
+    return next((ip for ip in found if any(ip_address(ip) in n for n in HOME)),None)
+
+class Relay(ThreadingHTTPServer):
+    def server_bind(self):
+        # Windows would otherwise let another program share the port.
+        self.allow_reuse_address=False
+        self.socket.setsockopt(socket.SOL_SOCKET,socket.SO_EXCLUSIVEADDRUSE,1)
+        TCPServer.server_bind(self)   # without the slow name lookup of HTTPServer
+        self.server_name,self.server_port=self.server_address
+    def verify_request(self,request,client):
+        return not ip_address(client[0]).is_global
+
+def server(addr,remote,port=8765):
+    s=Relay((addr,port),Handler)
     s.remote=remote
     return s
 

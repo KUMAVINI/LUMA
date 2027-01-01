@@ -2,7 +2,7 @@
 
 [한국어](README.ko.md) · [License](LICENSE)
 
-A Windows x64 music player for local collections. Browse albums, run a listening queue, and adjust a 32-band parametric EQ while music plays. A C++17 engine handles WASAPI playback and DSP. The desktop interface uses Python, Tk and Pillow. The desktop player and remote support English and Korean.
+A Windows x64 music player for local collections. Browse albums, run a listening queue, and adjust a 32-band parametric EQ while music plays. You can also control it from a phone browser. A C++17 engine handles WASAPI playback and DSP. The desktop interface uses Python, Tk and Pillow. The desktop player and remote support English and Korean.
 
 ![Home screen with a sample library and customizable widgets](docs/home-en.png)
 
@@ -12,6 +12,7 @@ A Windows x64 music player for local collections. Browse albums, run a listening
 2. Select **Add music** to add files or a folder. Choose **Watch folder** to watch a folder for new tracks.
 3. Open **Home → Edit widgets** to reorder or hide library counts, recent activity, shortcuts and most-played tracks.
 4. Right-click a track to play it next or add it to the end of the queue. Open **Queue** to edit the order. **Play all** replaces the current queue.
+5. To use a phone, open **Sound → Remote**, select **Start remote** and scan the QR code.
 
 Click **Signal path** beside the track title to inspect the source, processing, DSP, app volume, WASAPI stream and output without leaving your current view. In narrow windows the button becomes a colored dot. Green indicates DSP enabled, blue means DSP bypassed, purple means Direct and gray means idle or disconnected. These colors do not certify bit-perfect playback.
 
@@ -29,6 +30,34 @@ The bottom bar keeps transport controls on the left, track and progress informat
 **Direct mode bypasses software volume and DSP. Turn down the amplifier first.** Direct PCM is limited to compatible 16/24-bit PCM WAV. Stereo DSF via DoP is experimental and requires a compatible DAC. The hardware output has not been independently verified. ASIO and native DSD are not implemented.
 
 WAV, FLAC and MP3 are the primary formats. Other extensions depend on Windows Media Foundation codecs and a 384 MiB decoded PCM limit per fallback track.
+
+## Phone remote
+
+![Playing, queue and library screens on a phone](docs/phone-en.png)
+
+Control the music on this PC from a phone browser. There is no LUMA app to install on the phone, and the sound comes from the PC.
+
+- **Playing** — See the cover and change the position, volume, repeat and favorite.
+- **Queue** — Pick a track, move it or remove it.
+- **Library** — Search the albums and tracks on the PC, then play them or add them to the queue.
+- **Signal path** — Follow the sound from source to output and switch DSP on or off.
+
+### Connect
+
+Open **Sound → Remote**, choose a connection, select **Start remote** and scan the QR code with the phone camera. You can also open the address and type the session code. Both connections can run at once.
+
+| | Same Wi-Fi (default) | Tailscale |
+|---|---|---|
+| Install | Nothing | [Tailscale](https://tailscale.com/download) on the PC and phone |
+| Works | On the same router as the PC | Away from home too |
+| Encrypted | No | Yes |
+
+- The remote stays off until you start it. Select **Turn off** or close the app to stop it.
+- Use the Wi-Fi connection only on a network you trust. If Windows Firewall asks the first time, allow LUMA or the phone cannot open the page.
+- If Tailscale is missing or signed out, the app shows the steps.
+- The QR code contains the session code, so do not share it. The code changes each time LUMA starts.
+- The remote uses port 8765 on the chosen network's address only and refuses connections from the internet.
+- It lists the first 1,500 queue entries and the 20,000 most recently added tracks. Direct mode accepts pause only.
 
 ## Build from source
 
@@ -62,7 +91,7 @@ foreach ($test in 'verify.py','verify_ux.py','verify_views.py','verify_remote.py
 }
 ```
 
-These tests cover synthetic PCM, DoP framing, FIR routing, EQ curves, widgets, queue editing, the loopback remote and window controls. They do not certify an external DAC.
+These tests cover synthetic PCM, DoP framing, FIR routing, EQ curves, widgets, queue editing, the phone remote server and its QR code, and window controls. They do not certify an external DAC.
 
 ## Shortcuts
 
@@ -75,11 +104,9 @@ These tests cover synthetic PCM, DoP framing, FIR routing, EQ curves, widgets, q
 | Queue / save playlist | Ctrl+Q / Ctrl+S |
 | Back / full screen | Alt+Left / F11 |
 
-## Data and remote access
+## Data
 
 The local SQLite library and preferences live under `%LOCALAPPDATA%\LumaStudio`. The folder watcher checks for additions every 45 seconds. Removed files are not automatically purged. Place UTF-8 `.lrc` lyrics beside the matching track.
-
-**Sound → Remote** starts an optional controller on the PC's Tailscale IPv4 address, port 8765. It needs [Tailscale](https://tailscale.com/download) on both devices. If it is missing or signed out, this page shows the steps. Use only on a trusted tailnet. Scan the QR code with the phone camera to connect, or open the address and type the session code. The QR code contains the session code, so do not share it. The phone shows the cover and signal path, moves the position and volume, edits the queue, and finds and plays music from the PC library. It lists the first 1,500 queue entries and the 20,000 most recently added tracks. Music plays on the PC. Direct mode accepts remote pause only. Close the app to stop the server.
 
 ## License
 

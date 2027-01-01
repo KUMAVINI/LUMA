@@ -1,9 +1,8 @@
 ﻿import studio_server as s
 import qr
 import hashlib,http.client,threading,json,time
-from http.server import ThreadingHTTPServer
-h=ThreadingHTTPServer(('127.0.0.1',0),s.Handler)
-h.remote=True
+from ipaddress import ip_address
+h=s.server('127.0.0.1',True,0)
 threading.Thread(target=h.serve_forever,daemon=True).start()
 def send(key,cmd,**more):
     c=http.client.HTTPConnection(*h.server_address)
@@ -58,5 +57,16 @@ page=get('','/')[1].decode('utf-8');assert page.startswith('<!doctype html>') an
 # This matrix was decoded with an independent QR reader when it was written.
 m=qr.matrix('http://100.127.255.255:8765/#abcdefghjkmn')
 assert hashlib.sha256(''.join('01'[v] for r in m for v in r).encode()).hexdigest().startswith('891418211f8819d5')
+
+# Only nearby addresses may connect, the port is not shared, and it can be used again right after turning off.
+assert all(h.verify_request(None,(ip,1)) for ip in ('192.168.0.9','10.1.2.3','172.20.1.1','100.101.102.103'))
+assert not any(h.verify_request(None,(ip,1)) for ip in ('8.8.8.8','203.0.114.7','1.1.1.1'))
+address=s.home_address();assert address is None or ip_address(address).is_private
+port=h.server_address[1]
+try:s.server('127.0.0.1',True,port).server_close();raise SystemExit('port was shared')
+except OSError:pass
+h.shutdown();h.server_close()
+h=s.server('127.0.0.1',True,port);threading.Thread(target=h.serve_forever,daemon=True).start()
+assert send('bad',1)[0]==403
 h.shutdown();h.server_close()
 print('Remote relay, covers, library, QR and authentication OK')

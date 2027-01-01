@@ -250,7 +250,7 @@ settings=data/'studio.json'
 
 try: prefs=json.loads(settings.read_text())
 except Exception:prefs={}
-songs=[];index=-1;duration=0;active=False;drag=False;remote=None
+songs=[];index=-1;duration=0;active=False;drag=False;remote={}
 top=row(app)
 logo=Image.new('RGB',(28,28),bg);mark=Image.open(assets/'mark.png').convert('RGBA').resize((28,28),Image.Resampling.LANCZOS);logo.paste(mark,(0,0),mark)
 logo=ImageTk.PhotoImage(logo);tk.Label(top,image=logo,bg=bg).pack(side='left',padx=(8,10))
@@ -657,28 +657,36 @@ button(options,'EQ / 채널',advanced,True)
 check(options,'Direct',direct,switch)
 button(options,'DAC 볼륨',hardware)
 
-remote_url='';signed_out=False
+signed_out=False
 TAILSCALE=Path(os.environ.get('ProgramFiles',r'C:\Program Files'))/'Tailscale'
 TAILSCALE_PAGE='https://tailscale.com/download'
-def network():
-    global remote,remote_url,signed_out
-    try:
-        ip=subprocess.check_output([str(TAILSCALE/'tailscale.exe'),'ip','-4'],text=True,timeout=4,creationflags=subprocess.CREATE_NO_WINDOW).strip()
-        if ipaddress.ip_address(ip) not in ipaddress.ip_network('100.64.0.0/10'):raise ValueError
-        signed_out=False
-    except Exception:
-        signed_out=True;net.config(text=tr('Tailscale 연결 재시도'))
-        desk.notify('Tailscale에 로그인되어 있지 않거나 연결이 꺼져 있습니다' if (TAILSCALE/'tailscale.exe').is_file() else 'Tailscale이 설치되어 있지 않습니다')
-        return
-    try:remote=server.server(ip,True)
+def tailnet():
+    ip=subprocess.check_output([str(TAILSCALE/'tailscale.exe'),'ip','-4'],text=True,timeout=4,creationflags=subprocess.CREATE_NO_WINDOW).strip()
+    if ipaddress.ip_address(ip) not in ipaddress.ip_network('100.64.0.0/10'):raise ValueError
+    return ip
+def link(kind):
+    """Start the phone remote on the local network ('wifi') or on Tailscale. Both may run at once."""
+    global signed_out
+    if kind in remote:return
+    if kind=='wifi':
+        ip=server.home_address()
+        if not ip:desk.notify('연결된 Wi-Fi나 유선 네트워크가 없습니다');return
+    else:
+        try:ip=tailnet();signed_out=False
+        except Exception:
+            signed_out=True
+            desk.notify('Tailscale에 로그인되어 있지 않거나 연결이 꺼져 있습니다' if (TAILSCALE/'tailscale.exe').is_file() else 'Tailscale이 설치되어 있지 않습니다')
+            return
+    try:relay=server.server(ip,True)
     except OSError:desk.notify('원격 제어를 켤 수 없습니다. 다른 LUMA가 이미 켜져 있는지 확인하세요');return
-    threading.Thread(target=remote.serve_forever,daemon=True).start()
-    remote_url=f'http://{ip}:8765/#{server.pin}'
-    net.config(text=f'http://{ip}:8765   {server.pin}',state='disabled')
+    remote[kind]=relay;threading.Thread(target=relay.serve_forever,args=(.1,),daemon=True).start();desk.request()
+def unlink(kind):
+    relay=remote.pop(kind);relay.shutdown();relay.server_close();desk.notify('원격 제어를 껐습니다')
+def link_url(kind):return 'http://%s:%d/#'%remote[kind].server_address+server.pin
 def open_tailscale(get=False):
     try:os.startfile(TAILSCALE_PAGE if get else TAILSCALE/'tailscale-ipn.exe')
     except OSError:desk.copy_path(TAILSCALE_PAGE)
-net=button(top,'원격 켜기',network)
+button(top,'원격 제어',lambda:desk.show_remote())
 main.pack(fill='both',expand=True,padx=9,pady=8)
 def stamp(x):return f'{int(x)//60:02}:{int(x)%60:02}'
 import re,queue as mailbox
@@ -835,7 +843,7 @@ def select_language(code):
     if code not in ('en','ko'):return
     i18n.lang=code
     def update(node):
-        if isinstance(node,(tk.Button,tk.Checkbutton,tk.Label)) and node not in (title,status,ir,net):
+        if isinstance(node,(tk.Button,tk.Checkbutton,tk.Label)) and node not in (title,status,ir):
             if not hasattr(node,'caption_key'):node.caption_key=node['text']
             node.config(text=tr(node.caption_key))
         elif isinstance(node,tk.Menu):
@@ -856,7 +864,6 @@ def select_language(code):
     irbtn.config(text=tr('IR 켜짐' if wet else 'IR 꺼짐'))
     if not loadedIR:ir.config(text=tr('필터 없음'))
     if index<0:title.config(text=tr('음악을 추가하세요'))
-    if not remote:net.config(text=tr('원격 켜기'))
     volume(volumeSlider.get())
     if active:pathinfo()
     if 'desk' in globals():
@@ -924,7 +931,7 @@ class Desk:
         self.hidden=set(prefs.get('hidden',[]));self.activity_mode=prefs.get('activity',0 if db.execute('SELECT 1 FROM tracks WHERE last>0 LIMIT 1').fetchone() else 1)
         self.collections=None;self.editing=False;self.tile_start=0
         self.eq_slot='A';self.alternate=None;self.undo_state=None
-        self.module='파라메트릭 EQ';self.band_id=2;self.curve_ch=0;self.points=[];self.routing=None;self.route_id=0
+        self.module='파라메트릭 EQ';self.link='wifi';self.band_id=2;self.curve_ch=0;self.points=[];self.routing=None;self.route_id=0
         self.history=[];self.rowhits=[];self.order=prefs.get('sort','추가 순')
         self.restore_volume=35;self.notice='';self.notice_timer=None;self.db_version=-1
         self.page='홈';self.scroll=0;self.query='';self.group=None
@@ -1275,7 +1282,7 @@ class Desk:
         app.deiconify();app.update_idletasks();dwm(frame_of(app),20,1);dwm(frame_of(app),35,0x161111)
         refresh();app.lift();app.focus_force()
     def poll(self):
-        state=(index,dll.get(1),title['text'],len(songs),len(favorites),db.total_changes,bypass,wet,loadedIR,active,actual_bits,device.get(),status['text'],repeat.get(),remote is not None,self.page=='사운드' and self.module=='원격 제어' and (TAILSCALE/'tailscale.exe').is_file())
+        state=(index,dll.get(1),title['text'],len(songs),len(favorites),db.total_changes,bypass,wet,loadedIR,active,actual_bits,device.get(),status['text'],repeat.get(),tuple(remote),self.page=='사운드' and self.module=='원격 제어' and (TAILSCALE/'tailscale.exe').is_file())
         if state!=self.last:
             self.last=state;self.request()
         f=(int(dll.get(0)*5),dll.get(1),volumeSlider.get(),index,repeat.get(),len(favorites))
@@ -1439,6 +1446,8 @@ class Desk:
         self.footer()
     def recent(self):
         return [Path(p) for p, in db.execute('SELECT path FROM tracks WHERE last>0 ORDER BY last DESC LIMIT 300')]
+    def show_remote(self):
+        self.module='원격 제어';self.nav('사운드');shell.deiconify();shell.lift();shell.focus_force()
     def switch_view(self,name):
         self.module=name;self.scroll=0;self.request()
     def home_edit(self):
@@ -1970,25 +1979,40 @@ class Desk:
             self.signal_nodes(self.signal_chain(),x+18,y+20,45,w)
             self.pill(x,y+277,149,'출력 설정',lambda:self.nav('설정'))
         else:
-            self.section(x,y+15,'Tailscale 리모컨')
-            self.txt(x,y+45,'같은 Tailscale 네트워크에서 휴대폰 브라우저로 연결하세요.',14,GREY)
-            installed=(TAILSCALE/'tailscale.exe').is_file()
-            if not remote and (signed_out or not installed):
-                self.tailscale_guide(x,y+72,w,installed);return
-            if not remote:
-                self.card(x,y+72,w,61)
-                self.txt(x+19,y+102,'원격 제어 꺼짐',15,WHT,True,w-40)
-                self.pill(x,y+151,152,'원격 켜기',network,True)
-                return
-            self.card(x,y+72,w,217)
-            self.im.paste(self.qr_tile(remote_url),(x+16,y+88))
-            a=x+225;room=w-241
-            self.txt(a,y+97,'휴대폰 카메라로 비추세요',18,WHT,True,room)
-            self.txt(a,y+123,'열리지 않으면 휴대폰에서 Tailscale이 켜져 있는지 확인하세요.',13,GREY,False,room)
-            for k,(label,value) in enumerate([('주소',remote_url.split('/#')[0]),('접속 코드',server.pin)]):
+            self.remote_page(x,y,w)
+    def remote_page(self,x,y,w):
+        self.section(x,y+15,'휴대폰 리모컨')
+        self.txt(x,y+45,'휴대폰 브라우저에서 이 PC의 음악을 조작합니다.',14,GREY,False,w-250)
+        xx=x+w
+        for kind,label in (('tailscale','Tailscale'),('wifi','같은 Wi-Fi')):
+            wide=round(font(14,True,any(ord(c)>255 for c in tr(label)),False).getlength(tr(label)));xx-=wide;on=self.link==kind
+            self.txt(xx,y+29,label,14,CORAL if on else GREY,True)
+            if on:self.rect(xx,y+48,wide,2,CORAL,1)
+            if kind in remote:self.dot(xx-11,y+30,4,'#69dabb')
+            self.action(xx-20,y+8,wide+28,44,lambda kind=kind:self.pick_link(kind))
+            xx-=42
+        kind=self.link;wifi=kind=='wifi';y+=72;a=x+225;room=w-241
+        installed=wifi or (TAILSCALE/'tailscale.exe').is_file()
+        if kind not in remote and not wifi and (signed_out or not installed):
+            self.tailscale_guide(x,y,w,installed);return
+        self.card(x,y,w,217)
+        if kind in remote:
+            url=link_url(kind);self.im.paste(self.qr_tile(url),(x+16,y+16))
+            self.txt(a,y+25,'휴대폰 카메라로 비추세요',18,WHT,True,room)
+            self.txt(a,y+51,'열리지 않으면 Windows 방화벽에서 LUMA를 허용하세요.' if wifi else '열리지 않으면 휴대폰에서 Tailscale이 켜져 있는지 확인하세요.',13,GREY,False,room)
+            for k,(label,value) in enumerate([('주소',url.split('/#')[0]),('접속 코드',server.pin)]):
                 xx=a+k*min(250,room//2)
-                self.txt(xx,y+157,label,12,GREY,True);self.txt(xx,y+179,value,15,WHT,True,min(240,room//2-8),raw=True)
-            self.pill(a,y+217,152,'연결 주소 복사',lambda:self.copy_path(remote_url),True)
+                self.txt(xx,y+85,label,12,GREY,True);self.txt(xx,y+107,value,15,WHT,True,min(240,room//2-8),raw=True)
+            self.pill(a,y+145,152,'연결 주소 복사',lambda:self.copy_path(url),True)
+            self.pill(a+162,y+145,120,'원격 끄기',lambda:unlink(kind))
+            return
+        self.rect(x+16,y+16,185,185,PILL,10);self.ico(x+108,y+109,0xe701 if wifi else 0xe774,62,CORAL)
+        for k,(line,size,color) in enumerate([('같은 Wi-Fi에서 바로 연결',18,WHT),('설치 없이 바로 씁니다. 휴대폰을 이 PC와 같은 공유기에 연결하세요.',13,GREY),('암호화되지 않으니 집처럼 믿을 수 있는 네트워크에서만 켜세요.',13,GREY)] if wifi else
+                [('집 밖에서도 연결',18,WHT),('Tailscale이 켜진 휴대폰이라면 어디서나 조작할 수 있습니다.',13,GREY),('내 기기 사이의 연결은 Tailscale이 암호화합니다.',13,GREY)]):
+            self.txt(a,y+(25,59,83)[k],line,size,color,k==0,room)
+        self.pill(a,y+145,152,'원격 켜기',lambda:link(kind),True)
+    def pick_link(self,kind):
+        self.link=kind;self.request()
     def tailscale_guide(self,x,y,w,installed):
         self.card(x,y,w,217);self.im.paste(self.qr_tile(TAILSCALE_PAGE),(x+16,y+16))
         a=x+225;room=w-241
@@ -2001,7 +2025,7 @@ class Desk:
             else:self.txt(a+10,cy-1,str(k+1),12,WHT,True,center=True)
             self.txt(a+31,cy-1,step,14,GREY if done else WHT,not done,room-31)
         self.pill(a,y+145,152,'Tailscale 열기' if installed else 'PC용 다운로드',lambda:open_tailscale(not installed),True)
-        self.pill(a+162,y+145,120,'다시 확인',network)
+        self.pill(a+162,y+145,120,'다시 확인',lambda:link('tailscale'))
     @staticmethod
     @lru_cache(2)
     def qr_tile(url):

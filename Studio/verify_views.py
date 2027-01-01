@@ -57,15 +57,28 @@ desk.nav('사운드')
 for tab in ['파라메트릭 EQ','신호 경로','컨볼루션','채널 설정','원격 제어']:
     desk.module=tab;desk.render()
     assert all(b<=desk.bar for a,t,r,b,fn in desk.targets if t>=190),tab
-# Remote page without Tailscale, signed out, and connected.
-found=TAILSCALE;TAILSCALE=Path(temp_root.name)/'Tailscale'
-network();assert remote is None and signed_out and desk.notice
-shot('remote-missing');assert all(b<=desk.bar for a,t,r,b,fn in desk.targets if t>=190)
+# Remote page: same Wi-Fi first, then Tailscale missing, signed out and connected. Nothing leaves this PC.
+def remote_shot(name):
+    shot(name);assert all(b<=desk.bar for a,t,r,b,fn in desk.targets if t>=190),name
+assert desk.link=='wifi' and not remote
+remote_shot('wifi-off')
+real=server.server;server.server=lambda ip,on:real('127.0.0.1',on,0)
+home=server.home_address;server.home_address=lambda:None
+link('wifi');assert not remote and desk.notice
+server.home_address=lambda:'192.168.0.20'
+link('wifi');assert list(remote)==['wifi'] and server.pin in link_url('wifi')
+remote_shot('wifi-on')
+found=TAILSCALE;TAILSCALE=Path(temp_root.name)/'Tailscale';desk.pick_link('tailscale')
+link('tailscale');assert list(remote)==['wifi'] and signed_out
+remote_shot('remote-missing')
 TAILSCALE.mkdir();(TAILSCALE/'tailscale.exe').write_bytes(b'')
-network();assert remote is None and signed_out
-shot('remote-signed-out');assert all(b<=desk.bar for a,t,r,b,fn in desk.targets if t>=190)
-TAILSCALE=found;remote=object();remote_url='http://100.101.102.103:8765/#'+server.pin
-shot('remote-on');assert all(b<=desk.bar for a,t,r,b,fn in desk.targets if t>=190)
-remote=None
+link('tailscale');assert list(remote)==['wifi'] and signed_out
+remote_shot('remote-signed-out')
+tailnet=lambda:'100.101.102.103'
+signed_out=False;remote_shot('remote-off')
+link('tailscale');assert list(remote)==['wifi','tailscale']
+remote_shot('remote-on')
+unlink('wifi');unlink('tailscale');assert not remote
+TAILSCALE=found
 close()
 print('Filter response, channels, drag, home and DSP panels OK')
