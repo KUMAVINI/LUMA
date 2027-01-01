@@ -1,4 +1,4 @@
-﻿import tempfile,os,sys
+import tempfile,os,sys
 from pathlib import Path
 temp_root=tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
 os.environ['LOCALAPPDATA']=temp_root.name
@@ -93,7 +93,23 @@ desk.start(gone,[gone,two,one]);assert index==1 and dll.get(1)
 songs[:]=[one,gone];choose(0);dll.seek(3.99)
 end=time.time()+3
 while not dll.get(2) and time.time()<end:time.sleep(.02)
-desk.step(1,True);assert dll.get(2) and desk.stuck==(0,2) and index==0
+desk.step(1,True);assert dll.get(2) and index==0
+# After the end of the queue nothing starts by itself. Play goes on with what was added.
+tick();songs.append(two);desk.changed();tick();assert not dll.get(1) and index==0
+desk.loop();desk.loop();tick();assert not dll.get(1);repeat.current(0);play();assert index==2 and dll.get(1)
+# The engine may be one track ahead of the screen when the queue changes.
+short=one.with_name('short.wav')
+with wave.open(str(short),'wb') as w:w.setparams((2,2,48000,0,'NONE',''));w.writeframes(bytes(48000*2))
+songs[:]=[short,two,three];choose(0);time.sleep(1);desk.enqueue(four,True);assert index==1 and songs==[short,two,four,three] and duration==4
+# Music that is added brings back nothing that was taken out of the library, and a crossfade goes on.
+desk.forget([three]);pick=filedialog.askopenfilenames;filedialog.askopenfilenames=lambda **k:[str(one)];add();filedialog.askopenfilenames=pick
+assert one in songs and not db.execute('SELECT 1 FROM tracks WHERE path=?',(str(three),)).fetchone()
+songs[:]=[one,two];fade.set('2');choose(0,False);dll.seek(3);dll.stopDevice();dll.set(7,1);dll.testRender((ct.c_float*4096)(),2048);assert fading()
+ready=queued[0];desk.enqueue(three,True);desk.enqueue(four,False);assert songs==[one,two,three,four] and queued[0]==ready and fading()
+shuffle();assert songs[:2]==[one,two] and queued[0]==ready;fade.set('0');connect()
+# The full settings window finds the right place when a track is in the queue twice.
+app.deiconify();songs[:]=[two,three,two,four];choose(2,False);refresh()
+listing.selection_clear(0,'end');listing.selection_set(3);move(-1);assert index==3 and songs==[two,three,four,two];app.withdraw()
 # Playlists: add, remove and reorder single tracks.
 real_prompt=prompt
 def prompt(name,note,value,parse,fn,accept='적용'):fn(parse('새벽 산책'))
@@ -109,6 +125,10 @@ desk.nav('앨범');desk.render();left,top,_,_,name,ps=desk.tilehits[0];desk.righ
 menu('대기열 끝에 추가');assert songs==waiting+ps
 desk.open_album(two);desk.render();assert desk.page=='앨범' and desk.group[0]=='Luma Test' and two in desk.group[1]
 # Keys and the wheel.
+shell.deiconify();shell.update();desk.c.focus_force();shell.update();volumeSlider.set(40)
+for state in (4,6,4,6):   # with and without Caps Lock
+    desk.c.event_generate('<KeyPress>',keycode=ord('M'),state=state);assert bool(volumeSlider.get())==(state==6),state
+shell.withdraw();lyricWindow();lyricWindow();assert sum(w.title().endswith(tr('동기화 가사')) for w in shell.winfo_children() if isinstance(w,tk.Toplevel))==1
 volumeSlider.set(40);volume(40);desk.wheel(at(desk.w-150,desk.bar+66,delta=120));assert volumeSlider.get()==42
 desk.nudge(-5);assert volumeSlider.get()==37
 songs[:]=[one,two];choose(1,False);desk.skip(2);assert abs(dll.get(0)-2)<.1;desk.skip(-10);assert dll.get(0)==0
@@ -135,6 +155,13 @@ for wid,hei in [(960,610),(1500,920)]:
     desk.c.winfo_height=lambda:hei
     for page in ['홈','앨범','모든 곡','즐겨찾기','검색','대기열','재생목록','사운드','설정']:
         desk.nav(page);desk.render()
+# One notch of the wheel always moves the albums by one row.
+db.executemany('INSERT OR IGNORE INTO tracks(path) VALUES(?)',[(f'Q:/Music/{i}/1.flac',) for i in range(60)]);db.commit()
+for wid in range(960,1921,60):
+    desk.c.winfo_width=lambda:wid
+    desk.nav('앨범');desk.render();cols=sum(t[1]==desk.tilehits[0][1] for t in desk.tilehits);names=list(desk.grouped()[0])
+    for first in (cols,2*cols,cols):
+        desk.wheel(at(500,300,delta=120 if first<2*cols and desk.scroll>desk.tile_step else -120));desk.render();assert desk.tilehits[0][4]==names[first][0],wid
 dll.stopDevice();dll.prepare(48000,2);close()
 print('UX: queue, dragging, playback, playlists, search, volume, resume and 2 window sizes OK')
 

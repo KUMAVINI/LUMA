@@ -20,7 +20,7 @@ def package(path,rate,c):
     with tempfile.TemporaryDirectory() as tmp:
         files=[src]
         if src.suffix.lower()=='.zip':
-            root=Path(tmp)
+            root=Path(tmp).resolve()   # Windows may give a short form such as USERNA~1
             files=[]
             with zipfile.ZipFile(src) as z:
                 items=z.infolist()

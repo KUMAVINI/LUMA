@@ -304,8 +304,8 @@ function drawQueue(){
 $('#locate').onclick=()=>$('#queue .list').reach(S.index)?.scrollIntoView({block:'center'})
 
 async function load(){
- if(!pc||books&&booksFor===pc.tracks+'/'+pc.likes)return drawLibrary()
- try{const r=await fetch('/library',{headers:{'X-Luma':token}});if(!r.ok)throw 0;books=await r.json();booksFor=pc.tracks+'/'+pc.likes;drawLibrary()}
+ if(!pc||books&&booksFor===[pc.tracks,pc.likes,pc.tagged].join())return drawLibrary()
+ try{const r=await fetch('/library',{headers:{'X-Luma':token}});if(!r.ok)throw 0;books=await r.json();booksFor=[pc.tracks,pc.likes,pc.tagged].join();drawLibrary()}
  catch{const n=el('div','empty'),b=el('button','pill');n.textContent=t('failed');b.textContent=t('retry');b.onclick=load;n.append(b);$('#shelf .list').replaceChildren(n)}
 }
 const extras=x=>menu(x[1],[x[0]===S.art&&S.playing?['pause','pause',()=>act('pause')]:['playnow','play',()=>act('play_track',x[0])],['soon','next',()=>act('queue_next',x[0])],['last','plus',()=>act('queue_add',x[0])]])

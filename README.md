@@ -62,7 +62,7 @@ Open **Sound → Remote**, choose a connection, select **Start remote** and scan
 - If Tailscale is missing or signed out, the app shows the steps.
 - The QR code contains the session code, so do not share it. The code changes each time LUMA starts.
 - The remote uses port 8765 on the chosen network's address only and refuses connections from the internet.
-- It lists the first 1,500 queue entries and the 20,000 most recently added tracks. While the PC is in Direct mode, its playback can only be paused.
+- It lists up to 1,500 queue entries around the current track and the 20,000 most recently added tracks. While the PC is in Direct mode, its playback can only be paused.
 
 ## Build from source
 

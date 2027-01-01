@@ -307,6 +307,8 @@ EN={
     "시작 지연 ms": "Delay ms",
     "페이드 s": "Fade s",
     "언어": "Language",
+    "출력 장치 연결이 끊어졌습니다": "The output device was disconnected",
+    "출력 장치가 다시 연결되었습니다": "The output device is back",
     "대기열 관리": "Manage",
     "목록 저장      Ctrl+S": "Save playlist      Ctrl+S",
     "더 보기": "More",
@@ -353,7 +355,7 @@ def tr(value,language=None):
     for form,label in COUNTED:
         result=re.fullmatch(form.replace('{}',r'([\d,]+)'),value)
         if result:return label.replace('{}',result[1]+(' track' if result[1]=='1' else ' tracks'))
-    if value.startswith('남은 '):return 'Shuffled '+value.split()[1].split('곡')[0]+' upcoming tracks'
+    if result:=re.fullmatch(r'남은 (\d+)곡을 섞었습니다',value):return 'Shuffled '+result[1]+' upcoming tracks'
     if '곡 추가  ·  중복 ' in value:
         a,b=value.split('곡 추가  ·  중복 ')
         return 'Added '+a+' · Skipped '+b.split('곡')[0]+' duplicates'

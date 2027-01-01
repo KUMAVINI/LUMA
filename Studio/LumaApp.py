@@ -2,8 +2,8 @@ from audio_api import *
 import tkinter as tk
 from tkinter import ttk,filedialog,font as tkfont
 from functools import lru_cache
-from PIL import Image,ImageChops,ImageDraw,ImageFont,ImageTk,ImageOps
-import sys,time,threading,subprocess,ipaddress,json,hashlib,io
+from PIL import Image,ImageChops,ImageColor,ImageDraw,ImageFont,ImageTk,ImageOps
+import sys,time,threading,subprocess,ipaddress,json,hashlib,io,unicodedata
 root=Path(__file__).resolve().parent.parent
 import os,shutil,traceback
 data=Path(os.environ['LOCALAPPDATA'])/'LumaStudio'
@@ -15,6 +15,17 @@ if not '--test' in sys.argv:
 def error_report(t,v,tb):
     (data/'error.log').write_text(''.join(traceback.format_exception(t,v,tb)),encoding='utf-8')
 sys.excepthook=error_report
+def steady(ms):
+    """For work that repeats for as long as LUMA runs: an error is written down, and the next round still comes."""
+    def wrap(fn):
+        def go(*args):
+            try:fn(*args)
+            except Exception:
+                if test:raise
+                error_report(*sys.exc_info())
+            finally:shell.after(ms,go,*args)
+        return go
+    return wrap
 import studio_server as server
 import qr
 import languages as i18n
@@ -103,7 +114,7 @@ def check(parent,label,var,fn=None):
 def scale(parent,lo,hi,v,fn):
     w=tk.Scale(parent,from_=lo,to=hi,orient='horizontal',resolution=.1,showvalue=False,highlightthickness=0,bd=0,width=6,sliderlength=12,sliderrelief='flat',bg=fg,troughcolor='#505059',activebackground=mint)
     w.set(v);w.configure(command=fn);w.pack(side='left',fill='x',expand=True,padx=8);return w
-import random,sqlite3
+import random,sqlite3,queue as mailbox
 from ctypes import wintypes as win
 user=ct.windll.user32
 user.GetAncestor.restype=win.HWND
@@ -138,6 +149,11 @@ def sheet(name):
     w.body=frame(w);w.body.pack(fill='both',expand=True,padx=20,pady=(16,18))
     w.bind('<Escape>',lambda e:w.destroy())
     return w
+def shown_again(name):
+    """Bring the window of this name to the front when it is open already."""
+    for w in shell.winfo_children():
+        if isinstance(w,tk.Toplevel) and w.title()=='LUMA · '+name:
+            w.deiconify();w.lift();w.focus_force();return True
 def present(w,target=None,hold=False,fixed=True):
     global modal
     w.attributes('-alpha',0);w.update_idletasks()
@@ -204,13 +220,18 @@ def reader(name,content,width,height):
     present(w,t,fixed=False)
 db=sqlite3.connect(':memory:' if test else str((data/'music.db')))
 db.executescript("""CREATE TABLE IF NOT EXISTS tracks(path TEXT PRIMARY KEY,fav INTEGER DEFAULT 0,plays INTEGER DEFAULT 0,last REAL DEFAULT 0);
-CREATE TABLE IF NOT EXISTS lists(name TEXT PRIMARY KEY,items TEXT);""")
+CREATE TABLE IF NOT EXISTS lists(name TEXT PRIMARY KEY,items TEXT);
+CREATE TABLE IF NOT EXISTS details(path TEXT PRIMARY KEY,stamp INTEGER,tags TEXT);""")
 favorites={Path(p) for p, in db.execute('SELECT path FROM tracks WHERE fav')}
 def persist(name='@queue',items=None):
-    db.execute('INSERT OR REPLACE INTO lists VALUES(?,?)',(name,json.dumps(list(map(str,songs if items is None else items)))))
-    db.commit()
-def remember():
-    db.executemany('INSERT OR IGNORE INTO tracks(path) VALUES(?)',[(str(p),) for p in songs])
+    try:
+        db.execute('INSERT OR REPLACE INTO lists VALUES(?,?)',(name,json.dumps(list(map(str,songs if items is None else items)))))
+        db.commit()
+    except sqlite3.Error:
+        if name!='@queue':raise   # the queue is stored again at its next change
+def remember(added=None):
+    """Put tracks into the library: the given ones, or the whole queue."""
+    db.executemany('INSERT OR IGNORE INTO tracks(path) VALUES(?)',[(str(p),) for p in (songs if added is None else added)])
     persist()
 def select_list(name):
     global index,duration
@@ -238,19 +259,20 @@ def save_list():
 def lists():
     picker['values']=[tr(n) for n in ['전체','최근','즐겨찾기']]+[s for s, in db.execute("SELECT name FROM lists WHERE name!='@queue'")]
 def star():
-    if index<0:return
-    p=songs[index];favorites.symmetric_difference_update({p})
-    db.execute('UPDATE tracks SET fav=? WHERE path=?',(int(p in favorites),str(p)));db.commit();refresh()
+    follow()
+    if index>=0:desk.like(songs[index])
 def shuffle():
     global index
+    follow()
     if 'desk' in globals():desk.keep()
-    rest=songs[index+1:]
-    random.shuffle(rest);songs[index+1:]=rest
+    first=ahead();rest=songs[first:]
+    random.shuffle(rest);songs[first:]=rest
     if 'desk' in globals():desk.notify(f'남은 {len(rest)}곡을 섞었습니다')
     refresh();persist();queue()
 def logplay():
-    if index>=0:
-        db.execute('UPDATE tracks SET plays=plays+1,last=? WHERE path=?',(time.time(),str(songs[index])));db.commit()
+    if index<0:return
+    try:db.execute('UPDATE tracks SET plays=plays+1,last=? WHERE path=?',(time.time(),str(songs[index])));db.commit()
+    except sqlite3.Error:pass   # music matters more than the count
 settings=data/'studio.json'
 
 try: prefs=json.loads(settings.read_text())
@@ -289,9 +311,45 @@ visible=[]
 import wave
 dll.metadata.argtypes=[P];dll.metadata.restype=P
 dll.endpoint.argtypes=[I,D];dll.endpoint.restype=D
-@lru_cache(maxsize=20000)
+# Tags are kept in the database. Reading them takes some milliseconds per file, so a thread of its own does it.
+def split_tags(row):return (row.split('\t')+['']*5)[:5]
+known={p:(stamp,split_tags(row)) for p,stamp,row in db.execute('SELECT path,stamp,tags FROM details')}
+unread=dict.fromkeys(map(Path,known));unread_more=threading.Event();fresh=mailbox.SimpleQueue()   # known files are looked at once, they may have changed
 def tags(p):
-    return (dll.metadata(str(p)).split('\t')+['']*5)[:5]
+    """Title, artist, album, genre, year. Empty until the file has been read."""
+    found=known.get(str(p))
+    if found:return found[1]
+    unread.pop(p,None);unread[p]=None;unread_more.set()   # the latest request is read first: it is on the screen
+    return ['']*5
+def examine(p):
+    """Path, time of change and tags of a file, or None when nothing is new."""
+    try:stamp=p.stat().st_mtime_ns
+    except OSError:return None if str(p) in known else (p,0,'')
+    if known.get(str(p),(0,))[0]==stamp:return None
+    row=dll.metadata(str(p));return p,stamp if row else 0,row
+def learn(p):
+    """Read the tags at once, for the track that starts now."""
+    if known.get(str(p),(0,))[0]:return
+    found=examine(p)
+    if found:known[str(p)]=(found[1],split_tags(found[2]));fresh.put(found)
+def read_tags():
+    while True:
+        try:p=unread.popitem()[0]
+        except KeyError:unread_more.wait();unread_more.clear();continue
+        found=examine(p)
+        if found:fresh.put(found)
+def store_tags():
+    global shared,media_track
+    found=[]
+    while not fresh.empty():found.append(fresh.get())
+    if not found:return
+    changed={p for p,stamp,row in found if known.get(str(p),(0,None))[1]!=split_tags(row)}
+    known.update((str(p),(stamp,split_tags(row))) for p,stamp,row in found)
+    if changed:
+        Desk.search_key.cache_clear();shared=None
+        if 0<=index<len(songs) and songs[index] in changed:title.config(text=desc(songs[index]));media_track=None
+        if not unread:refresh()
+    db.executemany('INSERT OR REPLACE INTO details VALUES(?,?,?)',[(str(p),stamp,row) for p,stamp,row in found if stamp]);db.commit()
 def desc(p):
     title,artist,album,genre,year=tags(p)
     return ' · '.join(x for x in [title or p.stem,artist,album,genre,year] if x)
@@ -313,20 +371,24 @@ def hardware():
         if dll.endpoint(n,round(value)/100)<0:inform('DAC','변경 실패')
     desk.number('하드웨어 볼륨',round(v*100),0,100,change,tr('장치 전체에 적용됩니다 (%)'))
 def switch():
+    global index
     if direct.get():
         if not confirm('PCM Direct','16/24비트 PCM WAV 및 지원 DAC의 DSF DoP 전용입니다. DSP와 볼륨을 우회해 최대 레벨로 출력합니다. 앰프를 낮췄나요?',True):
             direct.set(False);return
         exclusive.set(True);auto.set(True);multi.set(True)
     dll.set(7,0);dll.unqueue()
-    if index>=0:choose(index,False)
+    if index>=0:
+        if not choose(index,False):index=-1;desk.explain()
     elif actual_bits:open_device(48000,2)
 def remote_cmd(cmd):
+    global index
     if isinstance(cmd,tuple) and cmd[0] in ('like','unlike'):   # also for a track that plays on the phone
         p=track_paths.get(cmd[1])
         if p and (p in favorites)!=(cmd[0]=='like'):desk.like(p)
         return
     if (direct.get() or actual_bits) and cmd!='pause':return
     if type(cmd)==int:
+        cmd+=shared_from
         if 0<=cmd<len(songs) and not direct.get():desk.play_at(cmd)
     elif isinstance(cmd,tuple):
         name,value=cmd
@@ -334,14 +396,16 @@ def remote_cmd(cmd):
             if duration>0:dll.seek(value*duration)
         elif name=='volume':
             if volumeSlider['state']!='disabled':volumeSlider.set(value);volume(value)
-        elif name in ('up','down','drop'):desk.edit(value,{'up':-1,'down':1,'drop':0}[name])
+        elif name in ('up','down','drop'):desk.edit(value+shared_from,{'up':-1,'down':1,'drop':0}[name])
         elif name=='take':   # the phone hands over what it was playing
             ids,i,pos=value;paths=[track_paths.get(k) for k in ids]
             if None in paths:return
-            if paths!=songs:
-                desk.keep();dll.set(7,0);dll.unqueue();songs[:]=paths;persist()
-            choose(i,False)
-            if index==i:dll.seek(min(pos,max(0,duration-1)));play()
+            n=len(paths);at=0   # a phone knows only a part of a long queue, the rest stays
+            if len(songs)>1500:at=next((a for a in range(len(songs)-n+1) if songs[a]==paths[0] and songs[a:a+n]==paths),0)
+            if paths!=songs[at:at+n] or len(songs)<=1500 and n!=len(songs):
+                desk.keep();dll.set(7,0);dll.unqueue();songs[:]=paths;persist();index=-1;at=0
+            if choose(at+i,False):dll.seek(min(pos,max(0,duration-1)));play()
+            else:desk.explain()
         else:
             p=track_paths.get(value)
             if p is None:return
@@ -366,11 +430,15 @@ def track_id(p):
     track_paths[key]=p;return key
 def album_of(p):return tags(p)[2] or p.parent.name,p.parent
 def track_row(p):return [track_id(p),tags(p)[0] or p.stem,tags(p)[1] or p.parent.name,album_of(p)[0],p.suffix.lower(),p in favorites]
-shared=None;shared_rows=[];shared_rev=0
+shared=None;shared_rows=[];shared_rev=0;shared_from=0
 def remote_state(running):
-    global shared,shared_rows,shared_rev
-    if (songs[:1500],len(favorites))!=shared:
-        shared=songs[:1500],len(favorites);shared_rows=[track_row(p) for p in shared[0]];shared_rev+=1
+    global shared,shared_rows,shared_rev,shared_from
+    # The phone gets up to 1500 tracks of the queue. In a longer one they move along with the current track.
+    last=max(0,len(songs)-1500)
+    if not shared_from<=max(0,index)<shared_from+1450:shared_from=max(0,index-700)
+    shared_from=min(shared_from,last);now=songs[shared_from:shared_from+1500],len(favorites)
+    if now!=shared:
+        shared=now;shared_rows=[track_row(p) for p in now[0]];shared_rev+=1
     p=songs[index] if 0<=index<len(songs) else None
     def both(make):
         before=i18n.lang;said={}
@@ -380,11 +448,11 @@ def remote_state(running):
         return said
     fixedout=bool(actual_bits) or volumeSlider['state']=='disabled'
     row=track_row(p) if p else ['']*4
-    return dict(rev=shared_rev,queue=shared_rows,index=index,art=row[0],title=row[1],artist=row[2],album=row[3],
+    return dict(rev=shared_rev,queue=shared_rows,index=index-shared_from if index>=0 else -1,art=row[0],title=row[1],artist=row[2],album=row[3],
         playing=bool(running),pos=round(dll.get(0),2),duration=round(max(0,duration),2),volume=None if fixedout else round(volumeSlider.get()),
         fav=p in favorites,repeat=repeat.current(),dsp=not bypass,ir=wet if loadedIR else None,direct=bool(direct.get() or actual_bits),
         color=desk.signal_color(),chain=both(lambda:[[tr(label),value] for label,value in desk.signal_chain()]),
-        tracks=len(desk.database),likes=len(favorites),notice=both(lambda:tr(desk.notice_key)) if desk.notice else None,
+        tracks=len(desk.database),likes=len(favorites),tagged=len(known),notice=both(lambda:tr(desk.notice_key)) if desk.notice else None,
         language=i18n.lang,connected=active)
 def remote_answers():
     for want in server.take(4):
@@ -421,7 +489,7 @@ def add(folder=False):
     unique=list(dict.fromkeys(items))
     if not unique:return
     known=set(songs);added=[p for p in unique if p not in known]
-    songs.extend(added);remember();refresh();queue()
+    songs.extend(added);remember(unique);refresh();queue()
     desk.notify(f'{len(added)}곡 추가  ·  중복 {len(unique)-len(added)}곡 제외')
     if index<0 and songs and not direct.get():choose(0,False)
     return True
@@ -450,56 +518,94 @@ def pathinfo():
 def playable(p):
     """Whether p can be opened now. DSF needs Direct and a question to the listener, so it never starts by itself."""
     return p.suffix.lower()!='.dsf' and p.is_file() and probe(p)[0]>0
+def fading():
+    """Whether a crossfade has begun, so that the next track can already be heard."""
+    return bool(index>=0 and queued and dll.get(11))
+def ahead():
+    """The place for what is to be played next."""
+    return index+1+(fading() and queued[1]==index+1)
 def nextindex():
     if index<0 or songs[index].suffix.lower()=='.dsf':return -1
-    if repeat.current()==1:return index
+    if repeat.current()==1 and not fading():return index
     if index+1<len(songs):return index+1 if songs[index+1].suffix.lower()!='.dsf' else -1
     return 0 if repeat.current()==2 else -1
+def follow():
+    """Take over a change to the next track that the engine has already made."""
+    global tag,index,duration,sourceformat
+    t=int(dll.get(4))
+    if index<0 or not queued or t!=queued[0] or tag==t:return False
+    places=[k for k,p in enumerate(songs) if p==queued[2]]
+    if not places:return False
+    tag=t;index=min(places,key=lambda k:abs(k-queued[1]));duration=dll.get(5);learn(songs[index]);refresh();logplay()
+    f=probe(songs[index]);sourceformat=f'{f[0]} Hz / {f[1]}ch'
+    cover();title.config(text=desc(songs[index]));pathinfo();queue()
+    return True
 def queue():
+    """Open the next track ahead of time. When it is open already it stays open, so a crossfade is not cut off."""
     global queued,serial
+    if follow():return
+    j=nextindex();ms=int(float(fade.get())*1000)
+    if queued and j>=0 and int(dll.get(10))==queued[0] and songs[j]==queued[2] and (ms==queued[3] or fading()):
+        queued=(queued[0],j,*queued[2:]);return
     dll.unqueue();queued=None
-    j=nextindex()
     if j<0 or not active or songs[j].suffix.lower()=='.dsf' or (actual_bits and bits(songs[j])!=actual_bits):return
     f=probe(songs[j])
     if target(f)!=(rate,channels) or not f[0]:return
     serial+=1
-    if dll.preload(str(songs[j]),serial,int(float(fade.get())*1000)):queued=(serial,j)
+    if dll.preload(str(songs[j]),serial,ms):queued=(serial,j,songs[j],ms)
 def target(f):
     if direct.get():return f
     return (f[0] if auto.get() else 48000,max(2,f[1]) if multi.get() else 2)
-def choose(i,start=True):
-    global index,duration,active,rate,channels,tag,sourceformat
+trouble=''   # why the track chosen last cannot be played
+def refuse(why):
+    global trouble
+    trouble=why;status.config(text=tr(why))
+    if index<0:title.config(text=tr(why))
+    return False
+def spot():return index,dll.get(0),bool(dll.get(1))
+def go_back(i,at,played):
+    """Return to the track that played before one that could not be opened."""
     if not 0<=i<len(songs):return
-    dll.set(7,0);dll.unqueue()
-    f=probe(songs[i]);r,c=target(f)
-    if not f[0] or c>8:
-        index=-1;title.config(text=tr('파일 또는 채널 형식 오류'));return
-    sourceformat=f'{f[0]} Hz / {f[1]}ch'
-    if songs[i].suffix.lower()=='.dsf':
-        if not direct.get():
-            status.config(text=tr('DSF는 DoP 호환 DAC에서만 Direct로 선택하세요'));index=-1;return
-        if not confirm('DSD over PCM',f'{device.get()} · {r}Hz 24bit DoP 지원을 확인했나요? 미지원 장치에서는 잡음이 발생합니다.',True):
-            index=-1;return
-        sourceformat=f'DSF {r*16} → DoP'
+    if i!=index:
+        if not choose(i,False,False):return
+        dll.seek(at)
+    if played:dll.set(7,1)
+def choose(i,start=True,back=True):
+    """Load track i and say whether it can be played. If not, the one before goes on."""
+    global index,duration,active,tag,sourceformat,trouble
+    if not 0<=i<len(songs):return False
+    trouble='';p=songs[i];f=probe(p);r,c=target(f);dsd=p.suffix.lower()=='.dsf';wanted=bits(p) if direct.get() else 0
+    if not f[0] or c>8:return refuse('파일 또는 채널 형식 오류')
+    if dsd and not direct.get():return refuse('DSF는 DoP 호환 DAC에서만 Direct로 선택하세요')
+    if direct.get() and not wanted:return refuse('Direct · 16/24비트 PCM WAV만 가능합니다. Direct를 꺼 주세요.')
+    if lost and not active and not reopen():return refuse(LOST)
+    if dsd:
+        if not confirm('DSD over PCM',f'{device.get()} · {r}Hz 24bit DoP 지원을 확인했나요? 미지원 장치에서는 잡음이 발생합니다.',True):return False
         active=False
-    wanted=bits(songs[i]) if direct.get() else 0
-    if direct.get() and not wanted:
-        index=-1
-        status.config(text=tr('Direct · 16/24비트 PCM WAV만 가능합니다. Direct를 꺼 주세요.'));return
-    if (rate,channels,actual_bits)!=(r,c,wanted) or not active:
-        if not open_device(r,c,wanted):return
-    duration=dll.track(str(songs[i]))
-    if duration<0:
-        index=-1;title.config(text=tr('파일을 디코딩할 수 없습니다'));return
-    tag=0;index=i;refresh()
-    cover();title.config(text=desc(songs[i]));pathinfo();queue()
+    before=spot();dll.set(7,0);why=''
+    if ((rate,channels,actual_bits)!=(r,c,wanted) or not active) and not open_device(r,c,wanted):why=status['text']
+    else:
+        length=dll.track(str(p))
+        if length<0:why='파일을 디코딩할 수 없습니다'
+    if why:
+        if back:go_back(*before)
+        return refuse(why)
+    duration=length;sourceformat=f'DSF {r*16} → DoP' if dsd else f'{f[0]} Hz / {f[1]}ch'
+    tag=0;index=i;learn(p);refresh()
+    cover();title.config(text=desc(p));pathinfo();queue()
     if start:play()
+    return True
 def play():
     if index<0:
         if songs:choose(0)
         return
+    if lost and not active and not reopen():desk.notify(LOST);return
     if not active or bool(actual_bits)!=direct.get():return
-    if dll.get(2):dll.seek(0);queue()
+    if dll.get(2):   # the queue had ended
+        later=[*range(index+1,len(songs)),*range(index if repeat.current()==2 else 0)] if repeat.current()!=1 else []
+        j=next((j for j in later[:300] if playable(songs[j])),None)
+        if j is not None:choose(j);return
+        dll.seek(0);queue()
     if dll.get(0)<.05:logplay()
     dll.set(7,1)
 
@@ -587,6 +693,28 @@ def switch_endpoint(i):
     status.config(text=tr('출력 연결 실패 · 다른 장치 또는 공유 모드를 선택하세요'))
     return status['text']
 
+LOST='출력 장치 연결이 끊어졌습니다'
+lost=None;silent=0   # the output whose stream ended by itself, and for how many rounds
+def reopen():
+    """Open the lost output again when it is there. The track stays at its place."""
+    global active,lost
+    active=False
+    if not scan() or lost not in output_ids:return False
+    i=output_ids.index(lost)
+    if not dll.output(i-1,int(actual_ex)):return False
+    active=True;lost=None;device.current(i);pathinfo();return True
+def watch_output():
+    """A stream ends by itself when its device is unplugged or Windows changes its format."""
+    global lost,silent
+    if active:
+        lost=None;silent=silent+1 if dll.get(9) else 0
+        if silent<12:return   # Windows may just be moving to another default output
+        silent=0;lost=current_id;played=bool(dll.get(1));dll.set(7,0)
+        if not reopen():status.config(text=tr(LOST));desk.notify(LOST)
+        elif played:dll.set(7,1)
+    elif lost:
+        silent+=1
+        if silent%25==0 and reopen():desk.notify('출력 장치가 다시 연결되었습니다')
 used=(True,False)  # source rate and multichannel choices behind the open stream
 def open_device(r,c,wanted=0):
     global actual_bits,current_id,used
@@ -612,8 +740,8 @@ def connect():
     i=index;at=dll.get(0);was=dll.get(1)
     r,c=target(probe(songs[i])) if i>=0 else (48000,2)
     if direct.get() and i>=0 and not bits(songs[i]):return
-    if open_device(r,c,bits(songs[i]) if direct.get() and i>=0 else 0) and i>=0:
-        choose(i,False);dll.seek(at)
+    if open_device(r,c,bits(songs[i]) if direct.get() and i>=0 else 0) and i>=0 and choose(i,False):
+        dll.seek(at)
         if was:play()
 profiles=prefs.get('devices',{})
 def profile(*args):
@@ -710,7 +838,7 @@ def open_tailscale(get=False):
 button(top,'원격 제어',lambda:desk.show_remote())
 main.pack(fill='both',expand=True,padx=9,pady=8)
 def stamp(x):return f'{int(x)//60:02}:{int(x)%60:02}'
-import re,queue as mailbox
+import re
 dll.artwork.argtypes=[P,ct.c_void_p,I]
 lyric_rows=[]
 def cover():
@@ -720,12 +848,14 @@ def cover():
     p=songs[index];plate=Image.new('RGB',(160,160),panel);plate.paste(thumb(p,160),(0,0),rounded_mask(160,160,10))
     art.photo=ImageTk.PhotoImage(plate);art.create_image(122,81,image=art.photo,tags='photo')
     lrc=p.with_suffix('.lrc')
-    if lrc.is_file() and lrc.stat().st_size<2**20:
-        for line in lrc.read_text(encoding='utf-8-sig',errors='replace').splitlines():
-            for m,sec in re.findall(r'\[(\d{1,3}):(\d{1,2}(?:\.\d+)?)\]',line):
-                lyric_rows.append((int(m)*60+float(sec),line.split(']')[-1]))
-        lyric_rows.sort()
+    try:lines=lrc.read_text(encoding='utf-8-sig',errors='replace').splitlines() if lrc.is_file() and lrc.stat().st_size<2**20 else []
+    except OSError:lines=[]   # held by another program
+    for line in lines:
+        for m,sec in re.findall(r'\[(\d{1,3}):(\d{1,2}(?:\.\d+)?)\]',line):
+            lyric_rows.append((int(m)*60+float(sec),line.split(']')[-1]))
+    lyric_rows.sort()
 def lyricWindow():
+    if shown_again(tr('동기화 가사')):return
     w=sheet(tr('동기화 가사'))
     name=tk.Label(w.body,font=('Malgun Gothic',-13),bg=panel,fg=sub);name.pack(fill='x')
     line=tk.Label(w.body,width=36,height=4,font=('Malgun Gothic',-20,'bold'),bg=panel,wraplength=460);line.pack(fill='both',expand=True)
@@ -742,6 +872,7 @@ def lyricWindow():
         w.after(150,sync)
     sync();present(w,fixed=False)
 def mini():
+    if shown_again(tr('미니 플레이어')):return
     w=sheet(tr('미니 플레이어'));w.attributes('-topmost',True)
     c=tk.Canvas(w.body,width=340,height=126,bg=panel,highlightthickness=0);c.pack()
     spots=[(74,lambda:desk.step(-1)),(134,lambda:desk.toggle()),(194,lambda:desk.step(1)),(262,star)]
@@ -762,14 +893,17 @@ def mini():
     sync();present(w)
 def move(delta):
     global index
+    follow()
     if not listing.curselection():return
-    i=visible[listing.curselection()[0]];p=songs[index] if index>=0 else None
-    if delta==0:
+    i=visible[listing.curselection()[0]];j=i+delta
+    if not 0<=j<len(songs):return
+    if delta:
+        songs[i],songs[j]=songs[j],songs[i]
+        index=j if index==i else i if index==j else index
+    else:
         if i==index:
-            dll.set(7,0);index=-1;p=None;title.config(text=tr('곡을 선택하세요'));cover()
-        songs.pop(i)
-    elif 0<=i+delta<len(songs):songs[i],songs[i+delta]=songs[i+delta],songs[i]
-    if p:index=songs.index(p)
+            dll.set(7,0);index=-1;title.config(text=tr('곡을 선택하세요'));cover()
+        songs.pop(i);index-=i<index
     persist();refresh();queue()
     if i+delta in visible:
         listing.selection_clear(0,'end');listing.selection_set(visible.index(i+delta))
@@ -802,6 +936,7 @@ def monitor():
                 if found:inbox.put(found)
             except OSError:pass
         time.sleep(45)
+@steady(2000)
 def collect():
     if not inbox.empty():
         files=inbox.get()
@@ -811,7 +946,6 @@ def collect():
             db.executemany('INSERT OR IGNORE INTO tracks(path) VALUES(?)',[(str(p),) for p in sorted(new)]);db.commit()
             picker.set(tr('전체 · 새 곡 '+str(len(new))))
             if 'desk' in globals():desk.notify(f'{len(new)}곡을 라이브러리에 추가했습니다')
-    app.after(2000,collect)
 def watch():
     folder=filedialog.askdirectory()
     if folder and folder not in watchdirs:watchdirs.append(folder);save_settings()
@@ -820,7 +954,8 @@ def key(e):
     if e.widget.winfo_class() in ('Entry','TCombobox','Button'):return
     go.invoke();return 'break'
 app.bind('<space>',key);app.bind('<F11>',fullscreen);app.bind('<Escape>',lambda _:app.attributes('-fullscreen',False))
-app.bind('<Control-f>',lambda _:search.focus_set());app.bind('<Control-Right>',lambda _:choose(index+1));app.bind('<Control-Left>',lambda _:choose(index-1))
+for letter in 'fF':app.bind(f'<Control-{letter}>',lambda _:search.focus_set())
+app.bind('<Control-Right>',lambda _:choose(index+1));app.bind('<Control-Left>',lambda _:choose(index-1))
 menus=frame(app,bg);menus.pack(fill='x',padx=10,pady=3,after=top)
 def drop_menu(m,b):m.tk_popup(b.winfo_rootx(),b.winfo_rooty()+b.winfo_height()+4)
 for name,items in [
@@ -835,18 +970,16 @@ if not test:
     threading.Thread(target=monitor,daemon=True).start();collect()
 
 
+@steady(120)
 def tick():
-    global tag,index,duration,sourceformat
-    t=int(dll.get(4))
-    if index>=0 and queued and t==queued[0] and tag!=t and queued[1]<len(songs):
-        tag=t;index=queued[1];duration=dll.get(5);refresh();logplay()
-        f=probe(songs[index]);sourceformat=f'{f[0]} Hz / {f[1]}ch'
-        cover();title.config(text=desc(songs[index]));pathinfo();queue()
-    if not dll.get(2):desk.stuck=None
-    elif index>=0:
-        if repeat.current()==1:
-            j=index;index=-1;choose(j)
-        elif desk.stuck!=(index,len(songs)) and (index+1<len(songs) or repeat.current()==2):desk.step(1,True)
+    global tag_time
+    follow();watch_output()
+    if not dll.get(2):desk.ended=False
+    elif index>=0 and not desk.ended:
+        desk.ended=True   # once: what is added to the queue later waits for the listener
+        if repeat.current()==1:choose(index)
+        elif index+1<len(songs) or repeat.current()==2:desk.step(1,True)
+    if time.monotonic()-tag_time>(1.5 if len(unread)>60 else .3):store_tags();tag_time=time.monotonic()
     now=dll.get(0);running=dll.get(1);windows_media(now,bool(running))
     if not drag:pos.set(min(100,100*now/duration) if duration>0 else 0)
     clock.config(text=stamp(now)+'     /     '+stamp(max(0,duration)))
@@ -863,7 +996,7 @@ def tick():
         with server.lock:
             server.last=time.monotonic();server.state=now
         remote_answers()
-    app.after(120,tick)
+tag_time=0
 media=False;media_track=None;media_seen=(0,0.,0.)
 def windows_media(now,running):
     """Media keys, headset buttons and the Windows media panel."""
@@ -922,9 +1055,10 @@ def select_language(code):
 def save_settings():
     if test or 'desk' not in globals():return
     now=session();prefs.update(now)
-    fresh=settings.with_suffix('.new')
-    fresh.write_text(json.dumps(dict(language=i18n.lang,widgets=desk.widgets,hidden=list(desk.hidden),activity=desk.activity_mode,pre=sliders[0].get(),feed=cross.get(),sort=desk.order,albums=desk.album_order,watch=watchdirs,mode=mode.current(),bands=bands,devices=profiles,flags=[v.get() for v in flags],**now)),encoding='utf-8')
-    os.replace(fresh,settings)
+    new=settings.with_suffix('.new');body=json.dumps(dict(language=i18n.lang,widgets=desk.widgets,hidden=list(desk.hidden),activity=desk.activity_mode,pre=sliders[0].get(),feed=cross.get(),sort=desk.order,albums=desk.album_order,watch=watchdirs,mode=mode.current(),bands=bands,devices=profiles,flags=[v.get() for v in flags],**now))
+    for wait in (.02,.08,0):   # a backup or virus scanner may hold the file for a moment. The next track saves again.
+        try:new.write_text(body,encoding='utf-8');os.replace(new,settings);return
+        except OSError:time.sleep(wait)
 def session():
     """Where the listener is now: volume, repeat, track and window."""
     loud=volumeSlider.get()
@@ -972,6 +1106,24 @@ WHT=fg;GREY=sub;CORAL=mint;INK=bg;SIDE='#19191f'
 def font(size,bold,korean,symbol):
     name='segmdl2' if symbol else ('malgunbd' if bold else 'malgun') if korean else 'seguisb' if bold else 'segoeui'
     return ImageFont.truetype(str(Path(os.environ['WINDIR'])/'Fonts'/(name+'.ttf')),size)
+@lru_cache(20000)
+def drawable(ch,bold):
+    """Whether Malgun Gothic has this character. Without it a box would be drawn."""
+    f=font(20,bold,True,False);a,b=f.getmask(ch),f.getmask('\U0010ffff')
+    return ch.isspace() or a.size!=b.size or bytes(a)!=bytes(b)
+dll.words.argtypes=[P,P,P,I,I,I,ct.c_uint,ct.c_void_p,I,I]
+@lru_cache(600)
+def words(s,size,bold,limit,col):
+    """Text with characters that Malgun Gothic lacks, drawn by Windows: picture and width."""
+    kinds={unicodedata.name(c,'').split()[0] if unicodedata.name(c,'') else '' for c in s}
+    family,locale=('Yu Gothic UI','ja-JP') if kinds&{'HIRAGANA','KATAKANA'} else ('Malgun Gothic','ko-KR') if 'HANGUL' in kinds else ('Microsoft YaHei UI','zh-CN') if 'CJK' in kinds else ('Segoe UI','en-US')
+    r,g,b=ImageColor.getrgb(col);high=size*2
+    look=(s,family,locale,size,(600 if family=='Segoe UI' else 700) if bold else 400,round(limit),r<<16|g<<8|b)
+    wide=dll.words(*look,None,0,high)
+    if not wide:return None,0
+    raw=ct.create_string_buffer((wide+2)*high*4)
+    if not dll.words(*look,raw,wide+2,high):return None,0
+    return Image.frombytes('RGBA',(wide+2,high),raw.raw,'raw','BGRa'),wide
 @lru_cache(10)
 def asset(file):
     with Image.open(assets/file) as a:return a.copy()
@@ -1020,7 +1172,7 @@ class Desk:
         self.targets=[];self.foot=[];self.hot=None;self.dragging=None;self.job=None
         self.c=tk.Canvas(shell,bg=INK,highlightthickness=0)
         self.c.pack(expand=True,fill='both')
-        self.moving=None;self.spent=False;self.grab=None;self.lift=None;self.earlier=None;self.stuck=None;self.tilehits=[]
+        self.moving=None;self.spent=False;self.grab=None;self.lift=None;self.earlier=None;self.ended=False;self.tilehits=[];self.tile_step=270
         self.album_order=prefs.get('albums','추가 순');self.listed=None
         self.c.bind('<Double-Button-1>',self.double)
         self.c.bind('<Leave>',lambda e:self.hide_hint())
@@ -1039,13 +1191,9 @@ class Desk:
         self.box.bind('<Return>',self.enter_search)
         self.c.bind('<Button-3>',self.right)
         shell.bind('<Alt-Left>',lambda e:self.back())
-        shell.bind('<Control-o>',lambda e:self.importer(False))
-        shell.bind('<Control-Shift-O>',lambda e:self.importer(True))
-        shell.bind('<Control-q>',lambda e:self.nav('대기열'))
-        shell.bind('<Control-s>',lambda e:save_list())
-        shell.bind('<Control-m>',lambda e:self.mute())
+        for letter,fn in (('o',lambda:self.importer(False)),('Shift-o',lambda:self.importer(True)),('q',lambda:self.nav('대기열')),('s',save_list),('m',self.mute),('f',self.focus_search)):
+            for key in (letter,letter[:-1]+letter[-1].upper()):shell.bind(f'<Control-{key}>',lambda e,fn=fn:fn())   # Caps Lock swaps the case
         self.placeholder(True)
-        shell.bind('<Control-f>',lambda e:self.focus_search())
         shell.bind('<space>',lambda e:None if e.widget==self.box else self.toggle())
         shell.bind('<Control-Right>',lambda e:self.step(1));shell.bind('<Control-Left>',lambda e:self.step(-1))
         shell.bind('<Control-Up>',lambda e:self.nudge(5));shell.bind('<Control-Down>',lambda e:self.nudge(-5))
@@ -1074,7 +1222,7 @@ class Desk:
         v=max(0,min(100,round(volumeSlider.get())+d));volumeSlider.set(v);volume(v);self.footer()
     def skip(self,seconds):
         if index>=0 and duration>0:dll.seek(max(0,min(duration,dll.get(0)+seconds)));self.footer()
-    def line(self):return 270 if self.page=='앨범' and not self.group else 64
+    def line(self):return self.tile_step if self.page=='앨범' and not self.group else 64
     def move_page(self,rows,page=False):
         if page:rows*=max(1,(self.bar-232)//self.line())
         self.scroll=max(0,min(self.scrollmax,self.scroll+rows*self.line()));self.request()
@@ -1084,7 +1232,7 @@ class Desk:
             return
         if self.page=='사운드' and self.module=='파라메트릭 EQ' and self.hit(e.x,e.y)=='graph':
             self.eq_change(q=round(max(.05,min(100,bands[self.band_id][2]*1.1**(e.delta/120))),3));return
-        self.scroll=max(0,min(self.scrollmax,self.scroll-int(e.delta/120)*(270 if self.line()>64 else 128)));self.request()
+        self.scroll=max(0,min(self.scrollmax,self.scroll-int(e.delta/120)*(self.line() if self.line()>64 else 128)));self.request()
     def nav(self,page,group=None):
         if self.page!=page or group!=self.group:self.save_view()
         self.c.focus_set()
@@ -1274,11 +1422,12 @@ class Desk:
         if self.order=='아티스트':return sorted(ps,key=lambda p:((tags(p)[1] or '힣').casefold(),p.name.casefold()))
         if self.order=='앨범':return sorted(ps,key=lambda p:((tags(p)[2] or p.parent.name).casefold(),p.name.casefold()))
         return ps
-    def popup(self,items,px,py,title='',raw=0):
+    def popup(self,items,px,py,title='',raw=0,name=''):
+        """Menu at a place on the screen. title is a text of LUMA, name is one of the listener and stays as it is."""
         self.dismiss_outputs();self.hide_hint()
         self.menu_items=[(str(label) if raw else tr(str(label)),fn) for label,fn in items if label]
         if not self.menu_items:return
-        self.menu_title=tr(title)
+        self.menu_title=name or tr(title)
         menu_icons={tr(key):icon for key,icon in [('지금 재생',0xe768),('다음에 재생',0xe893),('대기열 끝에 추가',0xe710),('즐겨찾기에 추가',0xeb51),('즐겨찾기 해제',0xeb52),('파일 경로 복사',0xe8c8),('위로 이동',0xe74a),('아래로 이동',0xe74b),('대기열에서 빼기',0xe738),('이름 바꾸기',0xe8ac),('재생목록 삭제',0xe74d),('음악 파일 선택',0xe8d6),('폴더 추가',0xe710),('폴더 자동 수집',0xe72c),('자동 수집 폴더',0xed25),('일시 정지',0xe769),('전체 재생',0xe768),('재생목록에 추가',0xe142),('새 재생목록',0xe710),('재생목록에서 빼기',0xe738),('라이브러리에서 빼기',0xe738),('이 곡의 앨범',0xe93c),('이 아티스트의 곡',0xe77b),('목록 저장',0xe74e),('이전 대기열로 되돌리기',0xe7a7),('대기열 비우기',0xe74d)]}
         is_filter=title=='필터'
         self.menu_active=next((i for i,(label,fn) in enumerate(self.menu_items) if label.strip().startswith('✓')),0)
@@ -1366,7 +1515,7 @@ class Desk:
                 return
     def group_menu(self,name,ps,play=False):
         """Menu for a whole album, artist or playlist."""
-        self.popup([('전체 재생' if play else '',lambda:self.start(ps[0],ps))]+self.group_items(ps),*shell.winfo_pointerxy(),name)
+        self.popup([('전체 재생' if play else '',lambda:self.start(ps[0],ps))]+self.group_items(ps),*shell.winfo_pointerxy(),name=name)
     def group_items(self,ps):
         return [('다음에 재생',lambda:self.enqueue(ps,True)),('대기열 끝에 추가',lambda:self.enqueue(ps,False)),('재생목록에 추가',lambda:self.add_to_list(ps))]
     def queue_menu(self):
@@ -1376,6 +1525,7 @@ class Desk:
         if songs:self.earlier=(songs[:],index,dll.get(0) if index>=0 else 0,bool(dll.get(1)))
     def undo_queue(self):
         global index
+        follow()
         old,i,at,played=self.earlier;p=songs[index] if 0<=index<len(songs) else None
         self.earlier=None;self.keep()
         if p is not None and 0<=i<len(old) and old[i]==p:songs[:]=old;index=i   # the same track plays on
@@ -1389,6 +1539,7 @@ class Desk:
         self.changed();self.notify('이전 대기열로 되돌렸습니다')
     def clear_queue(self):
         global index
+        follow()
         self.keep();songs[:]=[songs[index]] if 0<=index<len(songs) else []
         index=0 if songs else -1
         self.scroll=0;self.changed();self.notify('현재 곡만 남기고 비웠습니다' if songs else '대기열을 비웠습니다')
@@ -1412,6 +1563,7 @@ class Desk:
     def reorder(self,p,i,j):
         """Move a track from place i to place j, in the queue or in the open playlist."""
         global index
+        follow()
         items=songs if self.page=='대기열' else self.list_paths(self.group[0])
         if not (0<=i<len(items) and 0<=j<len(items)) or items[i]!=p:return
         items.insert(j,items.pop(i))
@@ -1461,7 +1613,7 @@ class Desk:
         if self.page!='앨범':items.append(('이 곡의 앨범',lambda:self.open_album(p)))
         if self.page!='아티스트' and tags(p)[1]:items.append(('이 아티스트의 곡',lambda:self.open_artist(p)))
         items.extend([('즐겨찾기 해제' if p in favorites else '즐겨찾기에 추가',lambda:self.like(p)),('파일 경로 복사',lambda:self.copy_path(p))])
-        self.popup(items,*shell.winfo_pointerxy(),p.stem)
+        self.popup(items,*shell.winfo_pointerxy(),name=p.stem)
     def copy_path(self,p):
         shell.clipboard_clear();shell.clipboard_append(str(p));self.notify('클립보드에 복사했습니다')
     def changed(self):
@@ -1470,25 +1622,29 @@ class Desk:
         """Add one track, or a list of them, to the queue."""
         ps=[q for q in (p if isinstance(p,list) else [p]) if q.is_file()]
         if not ps:self.notify('파일을 찾을 수 없습니다');return
-        at=index+1 if soon else len(songs);songs[at:at]=ps
+        follow();at=ahead() if soon else len(songs);songs[at:at]=ps
         self.changed();self.notify(f'{len(ps)}곡을 대기열에 추가했습니다' if len(ps)>1 else '다음 곡으로 추가했습니다' if soon else '대기열 끝에 추가했습니다')
     def play_at(self,i):
+        follow()
         if i==index:self.toggle();return
         if not songs[i].is_file():self.notify('파일을 찾을 수 없습니다');return
-        choose(i);self.explain(songs[i])
-    def explain(self,p):
-        """Say why nothing plays after a track was chosen."""
-        if index<0:self.notify(status['text'] if direct.get() or not active or p.suffix.lower()=='.dsf' else title['text'])
+        if not choose(i):self.explain()
+    def explain(self):
+        """Say why the track chosen last does not play."""
+        if trouble:self.notify(trouble)
     def play_one(self,p):
         if not p.is_file():self.notify('파일을 찾을 수 없습니다');return
+        follow()
         if index>=0 and songs[index]==p:self.toggle();return
-        if p in songs:i=songs.index(p)
-        else:
-            i=index+1;songs.insert(i,p);persist()
-        choose(i);self.explain(p)
+        new=p not in songs;i=index+1 if new else songs.index(p)
+        if new:songs.insert(i,p)
+        if not choose(i):
+            if new and songs[i:i+1]==[p]:songs.pop(i)
+            self.explain()
+        if new:self.changed()
     def edit(self,i,direction):
         global index
-        j=i+direction
+        follow();j=i+direction
         if not 0<=i<len(songs) or not 0<=j<len(songs):return
         if direction:
             songs[i],songs[j]=songs[j],songs[i]
@@ -1509,21 +1665,22 @@ class Desk:
     def step(self,n,auto=False,at=None):
         """Next or previous track. Tracks that cannot be played are passed over."""
         if not songs:return
-        start=index;i=index if at is None else at;passed=0
+        follow();before=spot();i=index if at is None else at;passed=0
         for _ in range(min(len(songs),300)):
             i+=n
             if repeat.current()==2:i%=len(songs)
             if not 0<=i<len(songs):break
-            if direct.get() and not auto:choose(i);self.explain(songs[i]);return
+            if direct.get() and not auto:
+                if not choose(i):self.explain()
+                return
             if playable(songs[i]):
-                choose(i)
-                if index<0 and not active:self.explain(songs[i]);return
-                if index==i:
+                if choose(i,True,False):
                     if passed:self.notify(f'재생할 수 없는 {passed}곡을 건너뛰었습니다')
                     return
+                if not active:
+                    self.explain();go_back(*before);return
             passed+=1
-        if index<0<=start:choose(start,False)
-        if auto:self.stuck=(index,len(songs))
+        go_back(*before)
         if passed:self.notify('재생할 수 있는 곡이 없습니다')
         elif n<0 and index==0:dll.seek(0)
         elif not auto:self.notify('대기열의 마지막 곡입니다')
@@ -1547,23 +1704,29 @@ class Desk:
     def config(self):
         app.deiconify();app.update_idletasks();dwm(frame_of(app),20,1);dwm(frame_of(app),35,0x161111)
         refresh();app.lift();app.focus_force()
+    @steady(160)
     def poll(self):
         state=(index,dll.get(1),title['text'],len(songs),len(favorites),db.total_changes,bypass,wet,loadedIR,active,actual_bits,device.get(),status['text'],repeat.get(),tuple(remote),self.page=='사운드' and self.module=='원격 제어' and (TAILSCALE/'tailscale.exe').is_file())
         if state!=self.last:
-            if self.last is None or self.last[0]!=index or self.last[2]!=title['text']:
+            before,self.last=self.last,state
+            if before is None or before[0]!=index or before[2]!=title['text']:
                 p=songs[index] if 0<=index<len(songs) else None;row=track_row(p) if p else None
                 shell.title(f'{row[1]} · {row[2]} · LUMA' if p else 'LUMA');save_settings()
-            self.last=state;self.request()
+            self.request()
         f=(int(dll.get(0)*5),dll.get(1),volumeSlider.get(),index,repeat.get(),len(favorites))
         if self.lastfoot!=f and self.bar is not None and not self.dragging:
             self.lastfoot=f;self.footer()
         if hasattr(self.output_popup,'signal_state'):self.paint_signal(self.output_popup)
-        shell.after(160,self.poll)
     def begin(self,w,h,color):
         self.im=Image.new('RGB',(w,h),color);self.d=ImageDraw.Draw(self.im)
     def txt(self,x,y,s,size=14,col=WHT,b=False,limit=0,center=False,sym=False,raw=False):
-        s=(str(s) if raw else tr(str(s))).replace('\n',' ').replace('\t',' ')
-        f=font(size,b,any(ord(c)>255 for c in s) and not sym,sym)
+        s=unicodedata.normalize('NFC',str(s) if raw else tr(str(s))).replace('\n',' ').replace('\t',' ')   # files from a Mac have letters in parts
+        wide=not sym and any(ord(c)>255 for c in s)
+        if wide and not all(drawable(c,b) for c in s):
+            drawn,w=words(s,size,b,max(0,limit),col)
+            if drawn:
+                x=round(x-w/2 if center else x);self.im.paste(drawn,(x,round(y)-size),drawn);return x+w
+        f=font(size,b,wide,sym)
         if limit and f.getlength(s)>limit:
             n=0;m=len(s)
             while n<m:
@@ -1883,8 +2046,8 @@ class Desk:
     def autowatch(self):
         before=set(watchdirs);watch()
         if set(watchdirs)!=before:
-            folder=Path(watchdirs[-1]);known=set(self.database);songs.extend(sorted(p for p in folder.rglob('*') if p.suffix.lower() in extensions and p.is_file() and p not in known))
-            remember();refresh();queue()
+            folder=Path(watchdirs[-1]);old=set(self.database);new=sorted(p for p in folder.rglob('*') if p.suffix.lower() in extensions and p.is_file() and p not in old)
+            songs.extend(new);remember(new);refresh();queue()
             self.nav('앨범')
     def locate(self):
         if index<0:self.notify('재생 중인 곡이 없습니다');return
@@ -1917,6 +2080,7 @@ class Desk:
         self.scrollmark(x+w,y,h)
     def like(self,p):
         favorites.symmetric_difference_update({p})
+        if p in favorites:db.execute('INSERT OR IGNORE INTO tracks(path) VALUES(?)',(str(p),))
         db.execute('UPDATE tracks SET fav=? WHERE path=?',(int(p in favorites),str(p)));db.commit();refresh()
     def settings(self,x,y,w,h):
         self.heading(x,y,'설정',x+w-150)
@@ -2078,7 +2242,7 @@ class Desk:
         if not groups:self.empty(x,y,'음악을 추가하면 앨범이 여기에 나타납니다.',lambda:self.importer(True))
         y+=64
         cols=max(3,w//190);n=(w-18*(cols-1))//cols
-        step=n+73;self.scrollmax=max(0,((len(groups)+cols-1)//cols-1)*step)
+        step=self.tile_step=n+73;self.scrollmax=max(0,((len(groups)+cols-1)//cols-1)*step)
         row=min(self.scrollmax,self.scroll)//step
         for i,((name,folder),ps) in enumerate(groups.items()):
             xx=x+(i%cols)*(n+18);yy=y+(i//cols-row)*step
@@ -2116,7 +2280,7 @@ class Desk:
         paths=list(map(Path,json.loads(found[0])))
         items=[('지금 재생',lambda:self.start(paths[0],paths))] if paths and self.page=='재생목록' else []
         if paths:items+=self.group_items(paths)[:2]
-        self.popup(items+[('이름 바꾸기',lambda:self.rename_list(name)),('재생목록 삭제',lambda:self.delete_list(name))],*shell.winfo_pointerxy(),name)
+        self.popup(items+[('이름 바꾸기',lambda:self.rename_list(name)),('재생목록 삭제',lambda:self.delete_list(name))],*shell.winfo_pointerxy(),name=name)
     def rename_list(self,name):
         def parse(value):
             new=list_name(value)
@@ -2549,6 +2713,7 @@ class Desk:
 
 
 select_language(prefs.get('language','ko'))
+threading.Thread(target=read_tags,daemon=True).start()
 desk=Desk()
 desk.preamp(prefs.get('pre',0));cross.set(prefs.get('feed',0));dll.set(11,cross.get()/100)
 if test:
@@ -2558,7 +2723,7 @@ if test:
     connect();desk.snapshot(data/'preview.png')
     for i in range(4):mode.current(i);layout();app.update()
     import tempfile
-    with tempfile.TemporaryDirectory() as temp:
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp:
         p=Path(temp)/'sample.wav'
         with wave.open(str(p),'wb') as f:
             f.setparams((2,2,48000,0,'NONE',''));f.writeframes(bytes(48000*4))

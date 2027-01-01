@@ -7,6 +7,12 @@
 #include <mmdeviceapi.h>
 #include <endpointvolume.h>
 #include <wrl/client.h>
+#include <d2d1.h>
+#include <dwrite.h>
+#include <wincodec.h>
+#pragma comment(lib,"d2d1.lib")
+#pragma comment(lib,"dwrite.lib")
+#pragma comment(lib,"windowscodecs.lib")
 #pragma comment(lib,"ole32.lib")
 #pragma comment(lib,"propsys.lib")
 #pragma comment(lib,"shell32.lib")
@@ -401,6 +407,9 @@ API double get(int i){
  case 6:return e.opened?e.dev.playback.internalSampleRate:0;
  case 7:return e.opened?e.dev.playback.internalChannels:0;
  case 8:return e.opened?e.dev.playback.internalFormat:0;
+ case 9:return e.opened&&ma_device_get_state(&e.dev)==ma_device_state_stopped; // the stream ended by itself: device unplugged or its format changed
+ case 10:return e.next?e.next->tag:0;
+ case 11:return e.next&&e.next->read>0; // the next track can already be heard
  default:return 0;
  }
 }
@@ -466,11 +475,11 @@ API void shutdownAudio(){stopDevice();if(e.ready)ma_context_uninit(&e.ctx);}
 API void testRender(float* p,int n){e.render(p,n);}
 
 using Microsoft::WRL::ComPtr;
-static void initCOM(){static auto hr=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);}
+static void initCOM(){static thread_local auto hr=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);}
 API const wchar_t* metadata(const wchar_t* path){
- initCOM();static wstring s;s.clear();
+ initCOM();static thread_local wstring s;s.clear();
  ComPtr<IPropertyStore> store;
- if(FAILED(SHGetPropertyStoreFromParsingName(path,nullptr,GPS_FASTPROPERTIESONLY,IID_PPV_ARGS(&store))))return L"";
+ if(FAILED(SHGetPropertyStoreFromParsingName(path,nullptr,GPS_DEFAULT,IID_PPV_ARGS(&store))))return L"";
  for(auto key:{PKEY_Title,PKEY_Music_Artist,PKEY_Music_AlbumTitle,PKEY_Music_Genre,PKEY_Media_Year}){
   PROPVARIANT v{};PWSTR str=nullptr;
   if(SUCCEEDED(store->GetValue(key,&v))&&SUCCEEDED(PropVariantToStringAlloc(v,&str))&&str){
@@ -517,6 +526,35 @@ API int artwork(const wchar_t* path,unsigned char* out,int limit){
   *out++=src[2];*out++=src[1];*out++=src[0];
  }
  return side;
+}
+
+// One line of text in any script, with the fonts and the letter joining of Windows. Without out: only its width.
+API int words(const wchar_t* s,const wchar_t* family,const wchar_t* locale,int size,int weight,int limit,unsigned color,unsigned char* out,int w,int h){
+ initCOM();
+ // Plain pointers: at the end of the program these parts of Windows may be gone before this one could release them.
+ static IDWriteFactory* letters;static ID2D1Factory* paint;static IWICImagingFactory* images;
+ if(!letters&&FAILED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED,__uuidof(IDWriteFactory),reinterpret_cast<IUnknown**>(&letters))))return 0;
+ if(!paint&&FAILED(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED,&paint)))return 0;
+ if(!images&&FAILED(CoCreateInstance(CLSID_WICImagingFactory,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&images))))return 0;
+ ComPtr<IDWriteTextFormat> format;ComPtr<IDWriteTextLayout> layout;ComPtr<IDWriteInlineObject> dots;
+ if(FAILED(letters->CreateTextFormat(family,nullptr,DWRITE_FONT_WEIGHT(weight),DWRITE_FONT_STYLE_NORMAL,DWRITE_FONT_STRETCH_NORMAL,float(size),locale,&format)))return 0;
+ format->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);format->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+ if(limit>0&&SUCCEEDED(letters->CreateEllipsisTrimmingSign(format.Get(),&dots))){
+  DWRITE_TRIMMING cut{DWRITE_TRIMMING_GRANULARITY_CHARACTER,0,0};format->SetTrimming(&cut,dots.Get());
+ }
+ DWRITE_TEXT_METRICS m{};
+ if(FAILED(letters->CreateTextLayout(s,UINT32(wcslen(s)),format.Get(),limit>0?float(limit):100000.f,float(h),&layout))||FAILED(layout->GetMetrics(&m)))return 0;
+ int width=int(ceil(m.width));if(limit>0)width=min(width,limit);
+ if(!out)return width;
+ ComPtr<IWICBitmap> bitmap;ComPtr<ID2D1RenderTarget> target;ComPtr<ID2D1SolidColorBrush> brush;
+ if(FAILED(images->CreateBitmap(w,h,GUID_WICPixelFormat32bppPBGRA,WICBitmapCacheOnLoad,&bitmap))||
+   FAILED(paint->CreateWicBitmapRenderTarget(bitmap.Get(),D2D1::RenderTargetProperties(D2D1_RENDER_TARGET_TYPE_DEFAULT,D2D1::PixelFormat(),96,96),&target))||
+   FAILED(target->CreateSolidColorBrush(D2D1::ColorF(color),&brush)))return 0;
+ target->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
+ target->BeginDraw();target->Clear(D2D1::ColorF(0,0,0,0));
+ target->DrawTextLayout(D2D1::Point2F(0,0),layout.Get(),brush.Get(),D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
+ if(FAILED(target->EndDraw())||FAILED(bitmap->CopyPixels(nullptr,w*4,w*h*4,out)))return 0;
+ return width;
 }
 
 // Evaluate the same biquads as the playback engine, outside the audio lock.
