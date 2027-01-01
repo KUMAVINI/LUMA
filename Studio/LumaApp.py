@@ -176,19 +176,23 @@ def confirm(name,message,loud=False,single=False):
     pick(picked);present(w,None,True);shell.wait_window(w)
     return bool(answer and answer[0])
 def inform(name,message):confirm(name,message,single=True)
+class Refused(ValueError):
+    """Input that cannot be used, with a reason to show."""
 def prompt(name,note,value,parse,fn,accept='적용'):
-    """One text field. parse raises ValueError for input that cannot be used."""
+    """One text field. parse raises ValueError for input that cannot be used, Refused to say why."""
     w=sheet(name)
-    tk.Label(w.body,text=note,font=('Malgun Gothic',-13),bg=panel,fg=sub,anchor='w').pack(fill='x')
+    hint=tk.Label(w.body,text=note,font=('Malgun Gothic',-13),bg=panel,fg=sub,anchor='w');hint.pack(fill='x')
     ent=entry(w.body,-19);ent.config(width=25);ent.box.pack(fill='x',pady=(8,0));ent.insert(0,value);ent.select_range(0,'end')
     def paint(back,edge):
         ent.config(bg=back);ent.box.config(bg=back,highlightbackground=edge,highlightcolor=edge)
     def submit(*args):
         try:v=parse(ent.get())
-        except ValueError:
-            paint('#4a2730','#e0566a');return
+        except ValueError as err:
+            paint('#4a2730','#e0566a')
+            if isinstance(err,Refused):hint.config(text=tr(str(err)),fg='#ff8f9c')
+            return
         w.destroy();fn(v)
-    ent.bind('<Key>',lambda e:paint(bg,mint) if e.keysym!='Return' else None)
+    ent.bind('<Key>',lambda e:(paint(bg,mint),hint.config(text=note,fg=sub)) if e.keysym!='Return' else None)
     r=frame(w.body);r.pack(fill='x',pady=(18,0))
     Pill(r,accept,submit,True).pack(side='right');Pill(r,'취소',w.destroy).pack(side='right',padx=8)
     w.bind('<Return>',submit);present(w,ent,True)
@@ -221,15 +225,16 @@ def select_list(name):
     dll.set(7,0);dll.unqueue();index=-1;duration=0;cover()
     songs[:]=items;search.delete(0,'end');refresh()
     title.config(text=tr('곡을 선택하세요'));persist()
+def list_name(value):
+    value=value.strip()
+    if not value:raise Refused('이름을 입력하세요')
+    if value in ('전체','최근','즐겨찾기','@queue'):raise Refused('사용할 수 없는 이름입니다')
+    return value
 def save_list():
-    def name_of(value):
-        value=value.strip()
-        if not value or value in ('전체','최근','즐겨찾기','@queue'):raise ValueError
-        return value
     def store(name):
         if db.execute('SELECT 1 FROM lists WHERE name=?',(name,)).fetchone() and not confirm('목록 저장',tr(f'{name} 목록을 덮어쓸까요?')):return
         persist(name);lists();desk.notify('재생목록을 저장했습니다')
-    prompt(tr('목록 저장'),tr('목록 이름'),'',name_of,store,'저장')
+    prompt(tr('목록 저장'),tr('목록 이름'),'',list_name,store,'저장')
 def lists():
     picker['values']=[tr(n) for n in ['전체','최근','즐겨찾기']]+[s for s, in db.execute("SELECT name FROM lists WHERE name!='@queue'")]
 def star():
@@ -932,7 +937,7 @@ class Desk:
         self.collections=None;self.editing=False;self.tile_start=0
         self.eq_slot='A';self.alternate=None;self.undo_state=None
         self.module='파라메트릭 EQ';self.link='wifi';self.band_id=2;self.curve_ch=0;self.points=[];self.routing=None;self.route_id=0
-        self.history=[];self.rowhits=[];self.order=prefs.get('sort','추가 순')
+        self.history=[];self.rowhits=[];self.listhits=[];self.order=prefs.get('sort','추가 순')
         self.restore_volume=35;self.notice='';self.notice_timer=None;self.db_version=-1
         self.page='홈';self.scroll=0;self.query='';self.group=None
         self.targets=[];self.foot=[];self.hot=None;self.dragging=None;self.job=None
@@ -1020,6 +1025,7 @@ class Desk:
             elif abs(x-self.w+218)<18:text='음소거 전환  Ctrl+M'
             elif abs(x-self.w+266)<18:text='동기화 가사'
         elif y<0 and self.width+self.x-50<=x<self.width+self.x and any(yy<=e.y<yy+58 for yy,p,i in self.rowhits):text='곡 메뉴  ·  우클릭'
+        elif y<0 and self.width+self.x-50<=x<self.width+self.x and any(yy<=e.y<yy+52 for yy,name in self.listhits):text='목록 메뉴  ·  우클릭'
         if self.hit(e.x,e.y)==self.signal:text='신호 경로'
         if text==self.tipkey:return
         self.tipkey=text;self.c.delete('tip')
@@ -1133,7 +1139,7 @@ class Desk:
         self.menu_items=[(tr(str(label)),fn) for label,fn in items if label]
         if not self.menu_items:return
         self.menu_title=tr(title)
-        menu_icons={tr(key):icon for key,icon in [('지금 재생',0xe768),('다음에 재생',0xe893),('대기열 끝에 추가',0xe710),('즐겨찾기에 추가',0xeb51),('즐겨찾기 해제',0xeb52),('파일 경로 복사',0xe8c8),('위로 이동',0xe74a),('아래로 이동',0xe74b),('대기열에서 빼기',0xe738),('음악 파일 선택',0xe8d6),('폴더 추가',0xe710),('폴더 자동 수집',0xe72c)]}
+        menu_icons={tr(key):icon for key,icon in [('지금 재생',0xe768),('다음에 재생',0xe893),('대기열 끝에 추가',0xe710),('즐겨찾기에 추가',0xeb51),('즐겨찾기 해제',0xeb52),('파일 경로 복사',0xe8c8),('위로 이동',0xe74a),('아래로 이동',0xe74b),('대기열에서 빼기',0xe738),('이름 바꾸기',0xe8ac),('재생목록 삭제',0xe74d),('음악 파일 선택',0xe8d6),('폴더 추가',0xe710),('폴더 자동 수집',0xe72c)]}
         is_filter=title=='필터'
         self.menu_active=next((i for i,(label,fn) in enumerate(self.menu_items) if label.strip().startswith('✓')),0)
         self.menu_count=min(len(self.menu_items),max(3,min(10,(self.h-142)//42)))
@@ -1207,7 +1213,10 @@ class Desk:
         if self.output_popup is not None:self.dismiss_outputs();return
         for yy,p,i in self.rowhits:
             if self.x<=e.x<self.x+self.width and yy<=e.y<yy+58:
-                self.track_menu(p,i);break
+                self.track_menu(p,i);return
+        for yy,name in self.listhits:
+            if self.x<=e.x<self.x+self.width and yy<=e.y<yy+52:
+                self.list_menu(name);return
     def track_menu(self,p,i):
         if self.page=='대기열':
             if i>=len(songs) or songs[i]!=p:return
@@ -1352,7 +1361,7 @@ class Desk:
         self.job=None;self.hot=None;self.c.delete('hover');self.hide_hint()
         self.w=max(960,self.c.winfo_width());self.h=max(610,self.c.winfo_height())
         w=self.w;h=self.h-96;self.bar=h
-        self.rowhits=[];self.targets=[];self.areas=self.targets;self.off=0
+        self.rowhits=[];self.listhits=[];self.targets=[];self.areas=self.targets;self.off=0
         self.begin(w,h,INK)
         side=202 if w>1100 else 176
         self.side=side
@@ -1422,8 +1431,10 @@ class Desk:
             elif self.page=='대기열':paths=songs[:]
             sortable=self.page in ('검색','모든 곡','즐겨찾기')
             if sortable:paths=self.ordered(paths)
-            right=x+width-(0 if not paths else 276 if sortable else 280 if self.page=='대기열' else 143)
+            listed=self.page=='목록 보기'
+            right=x+width-(121*listed if not paths else 276 if sortable or listed else 280 if self.page=='대기열' else 143)
             self.heading(x,y,self.group[0] if self.group else self.page,right,f'{len(paths):,}곡',raw=bool(self.group))
+            if listed:self.pill(x+width-(276 if paths else 121),y+1,121,'목록 관리',lambda:self.list_menu(self.group[0]),more=True)
             if paths:
                 if sortable:self.pill(x+width-276,y+1,121,self.order,self.order_menu,more=True)
                 if self.page=='대기열':
@@ -1812,20 +1823,57 @@ class Desk:
     def playlists(self,x,y,w,h):
         self.heading(x,y,'재생목록',x+w-177)
         self.pill(x+w-177,y+1,177,'현재 대기열 저장',save_list,True)
-        names=[n for n, in db.execute("SELECT name FROM lists WHERE name!='@queue' ORDER BY name")]
+        names=db.execute("SELECT name,json_array_length(items) FROM lists WHERE name!='@queue' ORDER BY name").fetchall()
         self.scrollmax=max(0,(len(names)+1-max(1,(h-y-70)//60))*60)
-        for i,name in enumerate(['대기열']+names):
+        for i,(name,count) in enumerate([('대기열',len(songs))]+names):
             yy=y+70+i*60-self.scroll
             if yy<y+60 or yy>=h:continue
             self.card(x,yy,w,52)
-            self.txt(x+19,yy+25,name,15,WHT,True,w-68,raw=i>0);self.ico(x+w-24,yy+26,0xe76c,14,GREY)
+            total=tr(f'{count:,}곡');wide=round(font(13,False,any(ord(c)>255 for c in total),False).getlength(total))
+            self.txt(x+19,yy+25,name,15,WHT,True,w-110-wide,raw=i>0);self.txt(x+w-64-wide,yy+25,total,13,GREY,raw=True)
             self.action(x,yy,w,52,lambda n=name,i=i:self.openlist(n,i))
+            if i:
+                self.txt(x+w-25,yy+22,'•••',13,GREY,True,center=True);self.listhits.append((yy,name))
+                self.action(x+w-50,yy,50,52,lambda n=name:self.list_menu(n))
+            else:self.ico(x+w-24,yy+26,0xe76c,14,GREY)
+        if not names:self.txt(x+2,y+154,'현재 대기열을 저장하면 여기에 나타납니다.',14,GREY,False,w)
         self.scrollmark(x+w,y+70,h)
     def openlist(self,n,i):
         if i:
             result=db.execute('SELECT items FROM lists WHERE name=?',(n,)).fetchone()
             if result:self.nav('목록 보기',(n,list(map(Path,json.loads(result[0])))))
         else:self.nav('대기열')
+    def list_menu(self,name):
+        found=db.execute('SELECT items FROM lists WHERE name=?',(name,)).fetchone()
+        if not found:return
+        paths=list(map(Path,json.loads(found[0])))
+        items=[('지금 재생',lambda:self.start(paths[0],paths))] if paths and self.page=='재생목록' else []
+        self.popup(items+[('이름 바꾸기',lambda:self.rename_list(name)),('재생목록 삭제',lambda:self.delete_list(name))],*shell.winfo_pointerxy(),name)
+    def rename_list(self,name):
+        def parse(value):
+            new=list_name(value)
+            if new!=name and db.execute('SELECT 1 FROM lists WHERE name=?',(new,)).fetchone():raise Refused('같은 이름의 재생목록이 이미 있습니다')
+            return new
+        def moved(page,group):
+            return (new_name,group[1]) if page=='목록 보기' and group and group[0]==name else group
+        def store(new):
+            nonlocal new_name
+            if new==name:return
+            new_name=new
+            db.execute('UPDATE lists SET name=? WHERE name=?',(new,name));db.commit();lists()
+            if picker.get()==name:picker.set(new)
+            self.group=moved(self.page,self.group);self.history=[(p,moved(p,g),q,s) for p,g,q,s in self.history]
+            self.notify('이름을 바꿨습니다')
+        new_name=name
+        prompt(tr('이름 바꾸기'),tr('목록 이름'),name,parse,store,'저장')
+    def delete_list(self,name):
+        if not confirm('재생목록 삭제',tr('“{}” 재생목록을 삭제할까요?\n음악 파일과 현재 대기열은 그대로 남습니다.').replace('{}',name),True):return
+        db.execute('DELETE FROM lists WHERE name=?',(name,));db.commit();lists()
+        if picker.get()==name:picker.set(tr('저장 목록 / 기록'))
+        if self.page=='목록 보기':self.nav('재생목록')
+        self.history=[h for h in self.history if not (h[0]=='목록 보기' and h[1] and h[1][0]==name)]
+        while self.page=='재생목록' and self.history and self.history[-1][0]=='재생목록':self.history.pop()
+        self.notify('재생목록을 삭제했습니다')
     kinds=['Peak','Low shelf','High shelf','Low pass','High pass','Notch']
     def picker_menu(self,options,fn,selected=None,label=''):
         self.popup([(('✓   ' if selected==i else '')+str(n),lambda i=i:fn(i)) for i,n in enumerate(options)],*shell.winfo_pointerxy(),label)

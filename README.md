@@ -11,7 +11,7 @@ A Windows x64 music player for local collections. Browse albums, run a listening
 1. Launch LUMA after building it, or run the source as described below. Choose **English** in **설정** (Settings) or click **EN** in the top bar on wider windows. LUMA saves your choice. The remote follows the desktop language until you choose a language on that device.
 2. Select **Add music** to add files or a folder. Choose **Watch folder** to watch a folder for new tracks.
 3. Open **Home → Edit widgets** to reorder or hide library counts, recent activity, shortcuts and most-played tracks.
-4. Right-click a track to play it next or add it to the end of the queue. Open **Queue** to edit the order. **Play all** replaces the current queue.
+4. Right-click a track to play it next or add it to the end of the queue. Open **Queue** to edit the order. **Play all** replaces the current queue. Save the queue under **Playlists**, and use `•••` on a playlist to rename or delete it.
 5. To use a phone, open **Sound → Remote**, select **Start remote** and scan the QR code.
 
 Click **Signal path** beside the track title to inspect the source, processing, DSP, app volume, WASAPI stream and output without leaving your current view. In narrow windows the button becomes a colored dot. Green indicates DSP enabled, blue means DSP bypassed, purple means Direct and gray means idle or disconnected. These colors do not certify bit-perfect playback.
